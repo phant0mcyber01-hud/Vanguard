@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #0a0b0e;
+    color: #f4f4f5;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  /* Exact (0,0,1) specificity so Tailwind utilities like pl-10, pr-10, py-2.5 always win cleanly */
+  input:where(
+      [type='text'],
+      [type='email'],
+      [type='password'],
+      [type='number'],
+      [type='search'],
+      [type='url'],
+      [type='tel']
+    ),
+  select:where(*),
+  textarea:where(*) {
+    background-color: #111318;
+    border: 1px solid #222630;
+    border-radius: 0.5rem;
+    color: #f4f4f5;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  input:where(:focus-visible),
+  select:where(:focus-visible),
+  textarea:where(:focus-visible),
+  button:where(:focus-visible),
+  a:where(:focus-visible) {
+    outline: 2px solid #f05032;
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 767px) {
+    :where(input, select, textarea) {
+      font-size: 16px;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Subtle engineering scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a0b0e;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #272b36;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4050;
+}

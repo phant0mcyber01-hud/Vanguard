@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vanguard-cli"
+version = "1.0.0"
+description = "Vanguard DevSecOps CLI — local Scanner Engine, Normalization Engine, and Secret Masking"
+requires-python = ">=3.11"
+dependencies = [
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+    "httpx>=0.27.0",
+    "pydantic>=2.9.0",
+]
+
+[project.scripts]
+vanguard = "vanguard_cli.main:app"
+repoguard = "vanguard_cli.main:app"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["vanguard_cli*"]

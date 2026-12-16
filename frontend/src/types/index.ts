@@ -1,0 +1,165 @@
+export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO' | 'UNKNOWN';
+export type FindingStatus = 'OPEN' | 'CONFIRMED' | 'RESOLVED' | 'IGNORED';
+export type ScanStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED';
+export type ToolStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'SKIPPED';
+
+export interface User {
+  id: string;
+  email: string;
+  full_name: string | null;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  expires_at: string;
+  user: User;
+  scopes?: string[] | null;
+}
+
+export interface CliToken {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: string[];
+  expires_at: string;
+  revoked_at: string | null;
+  last_used_at: string | null;
+  created_at: string;
+  token?: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  repository_name: string;
+  branch: string | null;
+  commit_hash: string | null;
+  created_at: string;
+  updated_at: string;
+  scans_count: number;
+  open_findings_count: number;
+  critical_count: number;
+  high_count: number;
+  last_scan_status: ScanStatus | null;
+  last_scan_at: string | null;
+}
+
+export interface ScanTool {
+  id: string;
+  tool_name: string;
+  tool_version: string | null;
+  status: ToolStatus;
+  duration_ms: number | null;
+  findings_count: number;
+  error_message: string | null;
+}
+
+export interface SeverityCounts {
+  CRITICAL: number;
+  HIGH: number;
+  MEDIUM: number;
+  LOW: number;
+  INFO: number;
+  UNKNOWN: number;
+}
+
+export interface Scan {
+  id: string;
+  project_id: string;
+  project_name: string | null;
+  status: ScanStatus;
+  commit_hash: string | null;
+  branch: string | null;
+  started_at: string;
+  finished_at: string | null;
+  created_at: string;
+  total_findings: number;
+  severity_counts: SeverityCounts;
+  tools: ScanTool[];
+}
+
+export interface FindingStatusHistory {
+  id: string;
+  old_status: FindingStatus;
+  new_status: FindingStatus;
+  comment: string | null;
+  changed_at: string;
+}
+
+export interface Finding {
+  id: string;
+  scan_id: string;
+  project_id: string;
+  project_name: string | null;
+  fingerprint: string;
+  tool: string;
+  rule_id: string;
+  title: string;
+  description: string;
+  severity: Severity;
+  raw_severity: string;
+  file_path: string;
+  line_start: number | null;
+  line_end: number | null;
+  recommendation: string | null;
+  status: FindingStatus;
+  detected_at: string;
+  status_history: FindingStatusHistory[];
+}
+
+export interface ScanComparison {
+  base_scan_id: string;
+  target_scan_id: string;
+  new_findings: Finding[];
+  persisting_findings: Finding[];
+  resolved_findings: Finding[];
+  summary: {
+    base_total: number;
+    target_total: number;
+    net_change: number;
+    new_count: number;
+    persisting_count: number;
+    resolved_count: number;
+  };
+  severity_delta: Record<Severity, number>;
+}
+
+export interface DashboardSummary {
+  total_projects: number;
+  total_scans: number;
+  total_findings: number;
+  open_findings: number;
+  by_severity: SeverityCounts;
+  by_tool: Record<string, number>;
+  by_status: Record<FindingStatus, number>;
+  recent_scans: Scan[];
+}
+
+export interface ReportRecord {
+  id: string;
+  scan_id: string;
+  project_id: string;
+  project_name: string;
+  format: string;
+  scan_status: ScanStatus;
+  commit_hash: string | null;
+  created_at: string;
+}
+
+export interface ApiEnvelope<T> {
+  success: boolean;
+  data: T;
+  meta?: {
+    page: number;
+    page_size: number;
+    total: number;
+  };
+  error?: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+}
