@@ -88,6 +88,13 @@ export const api = {
     return res.data;
   },
 
+  async demoLogin(): Promise<AuthResponse> {
+    const res = await request<AuthResponse>('/api/v1/auth/demo', {
+      method: 'POST',
+    });
+    return res.data;
+  },
+
   async logout(): Promise<void> {
     try {
       await request('/api/v1/auth/logout', { method: 'POST' });
@@ -183,6 +190,30 @@ export const api = {
 
   async getScan(scanId: string): Promise<Scan> {
     const res = await request<Scan>(`/api/v1/scans/${scanId}`);
+    return res.data;
+  },
+
+  async createScan(
+    projectId: string,
+    input: { commit_hash?: string; branch?: string; tools?: string[] },
+  ): Promise<Scan> {
+    const res = await request<Scan>(`/api/v1/projects/${projectId}/scans`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return res.data;
+  },
+
+  async submitScanResults(
+    scanId: string,
+    payload: Record<string, unknown>,
+    idempotencyKey: string,
+  ): Promise<Scan> {
+    const res = await request<Scan>(`/api/v1/scans/${scanId}/results`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(payload),
+    });
     return res.data;
   },
 

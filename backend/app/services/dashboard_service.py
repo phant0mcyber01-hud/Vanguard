@@ -26,6 +26,7 @@ def get_dashboard_summary(db: Session, user: User) -> dict[str, Any]:
             "by_severity": {s.value: 0 for s in Severity},
             "by_tool": {"semgrep": 0, "trivy": 0, "gitleaks": 0},
             "by_status": {st.value: 0 for st in FindingStatus},
+            "deltas": {"total": 0, "critical": 0, "high": 0, "med_low": 0},
             "recent_scans": [],
         }
 
@@ -33,17 +34,21 @@ def get_dashboard_summary(db: Session, user: User) -> dict[str, Any]:
         select(func.count(Scan.id)).where(Scan.project_id.in_(project_ids))
     ) or 0
 
-    # Latest scan per project for active posture KPIs
+    # Latest and previous scan per project for active posture KPIs and trend deltas
     latest_scan_ids = []
+    previous_scan_ids = []
     for pid in project_ids:
-        sid = db.scalar(
-            select(Scan.id)
-            .where(Scan.project_id == pid)
-            .order_by(Scan.started_at.desc())
-            .limit(1)
+        two_scans = list(
+            db.scalars(
+                select(Scan.id)
+                .where(Scan.project_id == pid)
+                .order_by(Scan.started_at.desc())
+                .limit(2)
+            ).all()
         )
-        if sid:
-            latest_scan_ids.append(sid)
+        if two_scans:
+            latest_scan_ids.append(two_scans[0])
+            previous_scan_ids.append(two_scans[1] if len(two_scans) > 1 else two_scans[0])
 
     by_severity = {s.value: 0 for s in Severity}
     by_tool: dict[str, int] = {"semgrep": 0, "trivy": 0, "gitleaks": 0}
@@ -81,6 +86,22 @@ def get_dashboard_summary(db: Session, user: User) -> dict[str, Any]:
             if key in (FindingStatus.OPEN.value, FindingStatus.CONFIRMED.value):
                 open_findings += int(cnt)
 
+    prev_severity = {s.value: 0 for s in Severity}
+    prev_total = 0
+    if previous_scan_ids:
+        prev_rows = db.execute(
+            select(Finding.severity, func.count(Finding.id))
+            .where(Finding.scan_id.in_(previous_scan_ids))
+            .group_by(Finding.severity)
+        ).all()
+        for sev, cnt in prev_rows:
+            key = sev.value if isinstance(sev, Severity) else str(sev)
+            prev_severity[key] = int(cnt)
+            prev_total += int(cnt)
+
+    curr_med_low = by_severity["MEDIUM"] + by_severity["LOW"] + by_severity["INFO"]
+    prev_med_low = prev_severity["MEDIUM"] + prev_severity["LOW"] + prev_severity["INFO"]
+
     recent_scans_models = db.scalars(
         select(Scan)
         .options(selectinload(Scan.tools), selectinload(Scan.project))
@@ -97,5 +118,11 @@ def get_dashboard_summary(db: Session, user: User) -> dict[str, Any]:
         "by_severity": by_severity,
         "by_tool": by_tool,
         "by_status": by_status,
+        "deltas": {
+            "total": total_findings - prev_total,
+            "critical": by_severity["CRITICAL"] - prev_severity["CRITICAL"],
+            "high": by_severity["HIGH"] - prev_severity["HIGH"],
+            "med_low": curr_med_low - prev_med_low,
+        },
         "recent_scans": [build_scan_response(db, s).model_dump(mode="json") for s in recent_scans_models],
     }

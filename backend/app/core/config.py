@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     APP_ENV: str = "development"
     DEBUG: bool = False
+    ALLOW_DEMO_LOGIN: bool = True
 
     SECRET_KEY: str = "vanguard-dev-secret-key-change-me-in-production-64chars-min"
     JWT_ALGORITHM: str = "HS256"

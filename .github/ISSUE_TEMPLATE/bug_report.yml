@@ -1,0 +1,29 @@
+name: Bug Report
+description: Report a bug in Vanguard CLI, Scanner Engine, Backend API, or Web Console
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Scanner Engine / CLI (Semgrep, Trivy, Gitleaks)
+        - Normalization / Secret Masker / Fingerprinting
+        - Backend REST API / Database
+        - Web Security Operations Console
+        - Docker Compose / Deployment
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      placeholder: Describe the unexpected behavior and steps to reproduce (redact any real credentials!).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true

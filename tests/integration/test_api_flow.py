@@ -128,3 +128,22 @@ def test_full_api_lifecycle_and_reports(client):
     deleted = client.delete(f"/api/v1/projects/{project_id}", headers=headers)
     assert deleted.status_code == 200
     assert client.get(f"/api/v1/projects/{project_id}", headers=headers).status_code == 404
+
+
+def test_demo_workspace_login_and_latest_findings_deduplication(client):
+    demo_res = client.post("/api/v1/auth/demo")
+    assert demo_res.status_code == 200
+    demo_token = demo_res.json()["data"]["access_token"]
+    headers = auth_headers(demo_token)
+
+    dash = client.get("/api/v1/dashboard/summary", headers=headers)
+    assert dash.status_code == 200
+    dash_data = dash.json()["data"]
+    assert dash_data["total_projects"] == 3
+    assert "deltas" in dash_data
+
+    # Global findings with latest_only=True matches active total_findings without historical duplicates
+    latest_findings = client.get("/api/v1/findings", headers=headers)
+    assert latest_findings.status_code == 200
+    assert latest_findings.json()["meta"]["total"] == dash_data["total_findings"]
+

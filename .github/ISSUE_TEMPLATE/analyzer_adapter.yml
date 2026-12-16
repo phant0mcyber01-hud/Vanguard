@@ -1,0 +1,18 @@
+name: New Analyzer Adapter Request
+description: Propose integrating an additional SAST, SCA, IaC, or Secret scanner into Vanguard
+labels: ["enhancement", "scanner-engine"]
+body:
+  - type: input
+    id: tool_name
+    attributes:
+      label: Analyzer Name & CLI Binary
+      placeholder: e.g. Bandit, Checkov, Grype, Hadolint
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Output Format & Normalization Mapping
+      placeholder: Describe the JSON/SARIF CLI flags and how severities/rules map to Vanguard's unified schema.
+    validations:
+      required: true

@@ -8,6 +8,7 @@ from app.core.exceptions import NotFoundError
 from app.models.enums import FindingStatus, Severity
 from app.models.finding import Finding, FindingStatusHistory
 from app.models.project import Project
+from app.models.scan import Scan
 from app.models.user import User
 from app.schemas.scan import (
     FindingResponse,
@@ -72,6 +73,7 @@ def list_findings(
     tool: str | None = None,
     status: FindingStatus | None = None,
     search: str | None = None,
+    latest_only: bool = False,
     page: int = 1,
     page_size: int = 25,
 ) -> tuple[list[FindingResponse], int]:
@@ -91,6 +93,26 @@ def list_findings(
     )
 
     filters = []
+    if latest_only and scan_id is None:
+        user_proj_ids = list(
+            db.scalars(select(Project.id).where(Project.user_id == user.id)).all()
+        )
+        latest_scan_ids = []
+        for pid in user_proj_ids:
+            if project_id is not None and pid != project_id:
+                continue
+            sid = db.scalar(
+                select(Scan.id)
+                .where(Scan.project_id == pid)
+                .order_by(Scan.started_at.desc())
+                .limit(1)
+            )
+            if sid:
+                latest_scan_ids.append(sid)
+        if latest_scan_ids:
+            filters.append(Finding.scan_id.in_(latest_scan_ids))
+        else:
+            return [], 0
     if project_id is not None:
         filters.append(Finding.project_id == project_id)
     if scan_id is not None:

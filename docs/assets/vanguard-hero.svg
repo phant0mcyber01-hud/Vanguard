@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 360" width="1120" height="360" fill="none">
+  <defs>
+    <radialGradient id="heroGlow" cx="20%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#F05032" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#F05032" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A0B0E"/>
+      <stop offset="50%" stop-color="#101218"/>
+      <stop offset="100%" stop-color="#0A0B0E"/>
+    </linearGradient>
+    <style>
+      @keyframes pulseRing {
+        0% { transform: scale(0.65); opacity: 0.65; }
+        70% { transform: scale(1.55); opacity: 0; }
+        100% { transform: scale(1.55); opacity: 0; }
+      }
+      @keyframes circuitSignal {
+        0% { stroke-dashoffset: 360; }
+        100% { stroke-dashoffset: 0; }
+      }
+      @keyframes cadSweep {
+        0% { stroke-dashoffset: 780; opacity: 0.15; }
+        45% { stroke-dashoffset: 0; opacity: 0.7; }
+        100% { stroke-dashoffset: 0; opacity: 0.2; }
+      }
+      @keyframes wordGlow {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.92; }
+      }
+      .ring-pulse {
+        transform-origin: 186px 168px;
+        animation: pulseRing 4.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+      }
+      .circuit-flow {
+        stroke-dasharray: 54 306;
+        animation: circuitSignal 4s linear infinite;
+      }
+      .cad-guides {
+        stroke-dasharray: 780;
+        animation: cadSweep 5.5s ease-in-out infinite;
+      }
+      .wordmark {
+        animation: wordGlow 4s ease-in-out infinite;
+      }
+    </style>
+  </defs>
+
+  <!-- Frame -->
+  <rect width="1120" height="360" rx="20" fill="url(#bgGrad)"/>
+  <rect x="0.75" y="0.75" width="1118.5" height="358.5" rx="19.25" stroke="#222630" stroke-width="1.5"/>
+
+  <!-- Blueprint Grid & 45-degree PCB / Git Branch Traces -->
+  <g stroke="#1D212B" stroke-width="1">
+    <line x1="0" y1="68" x2="1120" y2="68" stroke-dasharray="3 6"/>
+    <line x1="0" y1="292" x2="1120" y2="292" stroke-dasharray="3 6"/>
+    <line x1="186" y1="0" x2="186" y2="360" stroke-dasharray="3 6"/>
+    <line x1="980" y1="0" x2="980" y2="360" stroke-dasharray="3 6"/>
+    <path d="M 0 302 L 136 302 L 164 274 L 268 274"/>
+    <path d="M 32 46 L 160 46 L 186 72 L 296 72"/>
+    <path d="M 1120 296 L 940 296 L 912 268 L 780 268"/>
+    <path d="M 1120 74 L 990 74 L 962 46 L 856 46"/>
+  </g>
+
+  <!-- Animated Signal Pulses -->
+  <g stroke="#F05032" stroke-width="1.6" class="circuit-flow">
+    <path d="M 0 302 L 136 302 L 164 274 L 268 274"/>
+    <path d="M 1120 296 L 940 296 L 912 268 L 780 268"/>
+  </g>
+
+  <circle cx="268" cy="274" r="3.5" fill="#F05032"/>
+  <circle cx="296" cy="72" r="3" fill="#F05032" opacity="0.8"/>
+  <circle cx="780" cy="268" r="3.5" fill="#F05032"/>
+  <circle cx="856" cy="46" r="3" fill="#F05032" opacity="0.7"/>
+
+  <!-- Technical Telemetry Glyphs -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#6B7280">
+    <text x="312" y="76" fill="#F05032" opacity="0.75">&lt;/&gt;</text>
+    <text x="346" y="76" opacity="0.55">ZERO_SOURCE_UPLOAD=true</text>
+    <text x="284" y="278" fill="#F05032" opacity="0.75">&lt;/&gt;</text>
+    <text x="316" y="278" opacity="0.55">01 &amp;&amp; || sha256(fingerprint)</text>
+    <text x="720" y="50" opacity="0.55">subprocess(shell=False)</text>
+  </g>
+
+  <!-- Shield Glow + Radial Pulse -->
+  <circle cx="186" cy="168" r="132" fill="url(#heroGlow)"/>
+  <circle cx="186" cy="168" r="80" stroke="#F05032" stroke-width="1.75" class="ring-pulse"/>
+
+  <!-- Official VANGUARD Shield Icon -->
+  <g transform="translate(96, 68)">
+    <polygon points="90,8 14,35 14,76 28,70 28,45 90,23" fill="#F05032"/>
+    <polygon points="49,64 10,88 10,100 49,124 49,108 26,94 49,80" fill="#F05032"/>
+    <path d="M 21 118 C 31 154, 57 177, 90 192 L 90 176 C 65 164, 44 146, 36 125 Z" fill="#F05032"/>
+    <rect x="86" y="18" width="8" height="46" fill="#F05032"/>
+    <circle cx="90" cy="72" r="10" stroke="#F05032" stroke-width="6.5" fill="#101218"/>
+    <polygon points="86,83 94,83 94,116 90,127 86,116" fill="#F05032"/>
+    <polygon points="90,8 166,35 166,76 152,70 152,45 90,23" fill="#F4F4F5"/>
+    <polygon points="131,64 170,88 170,100 131,124 131,108 154,94 131,80" fill="#F4F4F5"/>
+    <path d="M 159 118 C 149 154, 123 177, 90 192 L 90 176 C 115 164, 136 146, 144 125 Z" fill="#F4F4F5"/>
+    <polygon points="53,89 71,89 90,136 109,89 127,89 98,158 82,158" fill="#F4F4F5"/>
+  </g>
+
+  <!-- CAD Drafting Lines across VANGUARD Wordmark -->
+  <g transform="translate(316, 184)" stroke="#F05032" stroke-width="0.9" class="cad-guides">
+    <line x1="-18" y1="-62" x2="684" y2="-62"/>
+    <line x1="-18" y1="0" x2="684" y2="0"/>
+    <line x1="172" y1="-82" x2="172" y2="20"/>
+    <line x1="234" y1="-82" x2="234" y2="20"/>
+    <line x1="517" y1="-82" x2="517" y2="20"/>
+  </g>
+
+  <!-- Official VANGUARD Wordmark -->
+  <g transform="translate(316, 184)" class="wordmark">
+    <polygon points="0,-62 17,-62 37,-16 57,-62 74,-62 45,0 29,0" fill="#F4F4F5"/>
+    <polygon points="111,-62 127,-62 156,0 139,0 119,-45 99,0 82,0" fill="#F4F4F5"/>
+    <polygon points="172,0 172,-62 187,-62 219,-21 219,-62 234,-62 234,0 219,0 187,-41 187,0" fill="#F4F4F5"/>
+    <path d="M 288,-63 C 305,-63 317,-56 324,-45 L 310,-37 C 305,-44 298,-49 288,-49 C 274,-49 265,-39 265,-31 C 265,-22 274,-13 288,-13 C 299,-13 307,-18 310,-25 L 288,-25 L 288,-38 L 326,-38 L 326,-27 C 326,-9 310,1 288,1 C 265,1 249,-13 249,-31 C 249,-49 265,-63 288,-63 Z" fill="#F4F4F5"/>
+    <path d="M 346,-62 L 362,-62 L 362,-26 C 362,-17 368,-13 377,-13 C 386,-13 392,-17 392,-26 L 392,-62 L 408,-62 L 408,-25 C 408,-8 395,1 377,1 C 359,1 346,-8 346,-25 Z" fill="#F4F4F5"/>
+    <polygon points="455,-62 471,-62 500,0 483,0 463,-45 443,0 426,0" fill="#F4F4F5"/>
+    <path d="M 517,-62 L 549,-62 C 565,-62 575,-53 575,-40 C 575,-30 568,-23 558,-20 L 577,0 L 557,0 L 541,-18 L 533,-18 L 533,0 L 517,0 Z M 533,-49 L 533,-31 L 548,-31 C 555,-31 559,-35 559,-40 C 559,-45 555,-49 548,-49 Z" fill="#F4F4F5"/>
+    <path d="M 594,-62 L 623,-62 C 644,-62 658,-49 658,-31 C 658,-13 644,0 623,0 L 594,0 Z M 610,-48 L 610,-14 L 622,-14 C 635,-14 642,-20 642,-31 C 642,-42 635,-48 622,-48 Z" fill="#F4F4F5"/>
+  </g>
+
+  <!-- Subtitle & Capability Pills -->
+  <text x="316" y="222" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="16" font-weight="500" fill="#A1A1AA">
+    Безопасность вашего кода · Automated DevSecOps Application Security Platform
+  </text>
+
+  <g transform="translate(316, 242)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">
+    <rect x="0" y="0" width="122" height="26" rx="6" fill="#151821" stroke="#F05032" stroke-opacity="0.45"/>
+    <text x="14" y="17" fill="#F4F4F5">Semgrep SAST</text>
+
+    <rect x="132" y="0" width="134" height="26" rx="6" fill="#151821" stroke="#282D3A"/>
+    <text x="146" y="17" fill="#D4D4D8">Trivy SCA &amp; IaC</text>
+
+    <rect x="276" y="0" width="142" height="26" rx="6" fill="#151821" stroke="#282D3A"/>
+    <text x="290" y="17" fill="#D4D4D8">Gitleaks Redact</text>
+
+    <rect x="428" y="0" width="114" height="26" rx="6" fill="#151821" stroke="#282D3A"/>
+    <text x="444" y="17" fill="#D4D4D8">SARIF 2.1.0</text>
+  </g>
+</svg>

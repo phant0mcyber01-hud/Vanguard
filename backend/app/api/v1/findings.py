@@ -22,6 +22,7 @@ def list_all_findings_endpoint(
     tool: str | None = Query(default=None, max_length=64),
     finding_status: FindingStatus | None = Query(default=None, alias="status"),
     search: str | None = Query(default=None, max_length=255),
+    latest_only: bool = Query(default=True),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
     auth: AuthContext = Depends(get_auth_context),
@@ -37,6 +38,7 @@ def list_all_findings_endpoint(
         tool=tool,
         status=finding_status,
         search=search,
+        latest_only=latest_only,
         page=page,
         page_size=page_size,
     )

@@ -55,6 +55,163 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Choreographed Vanguard SVG Brand & UI Animations */
+@keyframes vgStrokeDraw {
+  0% {
+    stroke-dashoffset: 600;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes vgShieldFillLeft {
+  0% {
+    opacity: 0;
+    transform: translateX(-10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes vgShieldFillRight {
+  0% {
+    opacity: 0;
+    transform: translateX(10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes vgCenterV {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vgPulseWave {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes vgDraftLine {
+  0% {
+    stroke-dashoffset: 760;
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  75% {
+    stroke-dashoffset: 0;
+    opacity: 0.75;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.16;
+  }
+}
+
+@keyframes vgLetterReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+    filter: drop-shadow(0 0 10px rgba(240, 80, 50, 0.85));
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: drop-shadow(0 0 6px rgba(240, 80, 50, 0.45));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: drop-shadow(0 0 0 rgba(240, 80, 50, 0));
+  }
+}
+
+@keyframes vgCircuitFlow {
+  0% {
+    stroke-dashoffset: 320;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes vgDrawerIn {
+  0% {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes vgModalIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes vgFadeIn {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.vg-drawer-enter {
+  animation: vgDrawerIn 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vg-modal-enter {
+  animation: vgModalIn 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vg-page-enter {
+  animation: vgFadeIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vg-ambient-shell {
+  background-image: radial-gradient(
+    ellipse 70% 260px at 50% -60px,
+    rgba(240, 80, 50, 0.11),
+    transparent 75%
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

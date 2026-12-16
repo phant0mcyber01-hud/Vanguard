@@ -39,6 +39,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
         if (s.length >= 2) {
           setTargetScanId(s[0].id);
           setBaseScanId(s[1].id);
+          api.compareScans(s[1].id, s[0].id).then(setComparison).catch(() => {});
         }
       } finally {
         setLoading(false);

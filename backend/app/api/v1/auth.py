@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_auth_context
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.exceptions import ForbiddenError
 from app.core.responses import ok
@@ -26,6 +27,7 @@ from app.services.auth_service import (
     register_user,
     revoke_cli_token,
 )
+from app.services.demo_service import ensure_demo_workspace
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -72,6 +74,20 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         )
         return ok(resp.model_dump(mode="json"))
 
+    token, expires_at = create_web_session(user)
+    resp = AuthTokenResponse(
+        access_token=token,
+        expires_at=expires_at,
+        user=UserResponse.model_validate(user),
+    )
+    return ok(resp.model_dump(mode="json"))
+
+
+@router.post("/demo")
+def demo_login(db: Session = Depends(get_db)):
+    if not get_settings().ALLOW_DEMO_LOGIN:
+        raise ForbiddenError("Demo workspace login is disabled", code="DEMO_DISABLED")
+    user = ensure_demo_workspace(db)
     token, expires_at = create_web_session(user)
     resp = AuthTokenResponse(
         access_token=token,

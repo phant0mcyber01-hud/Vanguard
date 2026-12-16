@@ -135,6 +135,12 @@ export interface DashboardSummary {
   by_severity: SeverityCounts;
   by_tool: Record<string, number>;
   by_status: Record<FindingStatus, number>;
+  deltas?: {
+    total: number;
+    critical: number;
+    high: number;
+    med_low: number;
+  };
   recent_scans: Scan[];
 }
 
