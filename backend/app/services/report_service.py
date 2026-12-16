@@ -1,4 +1,5 @@
 """JSON and SARIF 2.1.0 Report Generation Service."""
+import html
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -191,6 +192,76 @@ def build_sarif_report(scan: Scan, findings: list[Finding]) -> dict[str, Any]:
     }
 
 
+def build_html_report(scan: Scan, findings: list[Finding]) -> dict[str, Any]:
+    severity_counts = {sev.value: 0 for sev in Severity}
+    for f in findings:
+        severity_counts[f.severity.value] += 1
+
+    rows_html = []
+    for f in findings:
+        loc = f"{html.escape(f.file_path)}:{f.line_start or 1}"
+        rows_html.append(
+            f"<tr>"
+            f"<td><span class='sev sev-{f.severity.value.lower()}'>{html.escape(f.severity.value)}</span></td>"
+            f"<td><strong>{html.escape(f.title)}</strong><div class='muted'>{html.escape(f.rule_id)}</div></td>"
+            f"<td class='mono'>{loc}</td>"
+            f"<td class='mono'>{html.escape(f.tool)}</td>"
+            f"<td>{html.escape(f.recommendation or '—')}</td>"
+            f"</tr>"
+        )
+
+    doc = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Vanguard Security Audit Report — {html.escape(scan.project.name)}</title>
+<style>
+  body {{ background:#090A0D; color:#F4F4F5; font-family:Inter,system-ui,sans-serif; margin:0; padding:40px; }}
+  .wrap {{ max-width:1120px; margin:0 auto; }}
+  .head {{ display:flex; justify-content:space-between; border-bottom:1px solid #222630; padding-bottom:20px; }}
+  .brand {{ color:#F05032; font-weight:800; letter-spacing:0.08em; font-size:20px; }}
+  .kpis {{ display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin:24px 0; }}
+  .kpi {{ background:#111318; border:1px solid #222630; border-radius:10px; padding:16px; }}
+  .kpi .num {{ font-size:26px; font-weight:700; margin-top:6px; }}
+  table {{ width:100%; border-collapse:collapse; background:#111318; border:1px solid #222630; border-radius:10px; overflow:hidden; font-size:13px; }}
+  th, td {{ padding:12px 14px; border-bottom:1px solid #1E222C; text-align:left; vertical-align:top; }}
+  th {{ background:#0D0F14; color:#9CA3AF; font-size:11px; text-transform:uppercase; }}
+  .mono {{ font-family:'JetBrains Mono',monospace; font-size:12px; color:#D4D4D8; }}
+  .muted {{ color:#71717A; font-family:monospace; font-size:11px; margin-top:3px; }}
+  .sev {{ padding:2px 8px; border-radius:99px; font-size:11px; font-weight:600; }}
+  .sev-critical {{ background:rgba(239,68,68,.16); color:#F87171; }}
+  .sev-high {{ background:rgba(249,115,22,.16); color:#FB923C; }}
+  .sev-medium {{ background:rgba(234,179,8,.16); color:#FDE047; }}
+  .sev-low {{ background:rgba(59,130,246,.16); color:#60A5FA; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <div class="brand">VANGUARD SECURITY AUDIT</div>
+      <h1 style="margin:6px 0 4px;font-size:22px">{html.escape(scan.project.name)} ({html.escape(scan.project.repository_name)})</h1>
+      <div class="mono">Scan {scan.id} · Status {scan.status.value} · Commit {html.escape(scan.commit_hash or 'local')}</div>
+    </div>
+    <div class="mono">{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="muted">TOTAL</div><div class="num">{len(findings)}</div></div>
+    <div class="kpi"><div class="muted">CRITICAL</div><div class="num" style="color:#F87171">{severity_counts['CRITICAL']}</div></div>
+    <div class="kpi"><div class="muted">HIGH</div><div class="num" style="color:#FB923C">{severity_counts['HIGH']}</div></div>
+    <div class="kpi"><div class="muted">MEDIUM</div><div class="num" style="color:#FDE047">{severity_counts['MEDIUM']}</div></div>
+    <div class="kpi"><div class="muted">LOW / INFO</div><div class="num" style="color:#60A5FA">{severity_counts['LOW'] + severity_counts['INFO']}</div></div>
+  </div>
+  <table>
+    <thead><tr><th>Severity</th><th>Finding</th><th>Location</th><th>Engine</th><th>Remediation</th></tr></thead>
+    <tbody>{''.join(rows_html) or '<tr><td colspan="5">No security findings detected.</td></tr>'}</tbody>
+  </table>
+</div>
+</body>
+</html>"""
+    return {"html": doc, "total_findings": len(findings)}
+
+
 def generate_scan_report(
     db: Session,
     user: User,
@@ -198,9 +269,9 @@ def generate_scan_report(
     report_format: str = "json",
 ) -> tuple[dict[str, Any], Report]:
     fmt = report_format.strip().lower()
-    if fmt not in (ReportFormat.JSON.value, ReportFormat.SARIF.value):
+    if fmt not in (ReportFormat.JSON.value, ReportFormat.SARIF.value, ReportFormat.HTML.value):
         raise BadRequestError(
-            "Unsupported report format. Allowed formats: json, sarif",
+            "Unsupported report format. Allowed formats: json, sarif, html",
             code="INVALID_REPORT_FORMAT",
         )
 
@@ -220,6 +291,8 @@ def generate_scan_report(
 
     if fmt == ReportFormat.SARIF.value:
         content = build_sarif_report(scan, findings)
+    elif fmt == ReportFormat.HTML.value:
+        content = build_html_report(scan, findings)
     else:
         content = build_json_report(scan, findings)
 

@@ -155,6 +155,95 @@ export interface ReportRecord {
   created_at: string;
 }
 
+export interface WorkspacePreset {
+  label: string;
+  path: string;
+  kind: string;
+}
+
+export interface WorkspaceEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  is_git_repo: boolean;
+}
+
+export interface RichInlineFinding {
+  fingerprint: string;
+  tool: string;
+  rule_id: string;
+  cwe: string;
+  category: string;
+  title: string;
+  description: string;
+  severity: Severity;
+  raw_severity: string;
+  file_path: string;
+  line_start: number;
+  line_end: number;
+  recommendation: string;
+  code_snippet: string;
+  suggested_fix?: string | null;
+}
+
+export interface WorkspaceFilePreview {
+  file_path: string;
+  total_lines: number;
+  ast_nodes: number;
+  lines: string[];
+  findings: RichInlineFinding[];
+}
+
+export interface FileRiskEntry {
+  file_path: string;
+  total: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+}
+
+export interface LocalScanResult {
+  workspace_path: string;
+  project_id: string;
+  scan: Scan;
+  telemetry: {
+    files_scanned: number;
+    lines_scanned: number;
+    ast_nodes_analyzed: number;
+    duration_ms: number;
+    security_score: number;
+    grade: string;
+    file_risk_map: FileRiskEntry[];
+  };
+  findings_preview: RichInlineFinding[];
+}
+
+export interface InstantAuditResult {
+  filename: string;
+  lines_scanned: number;
+  ast_nodes: number;
+  security_score: number;
+  grade: string;
+  masked_preview: string;
+  findings: RichInlineFinding[];
+}
+
+declare global {
+  interface Window {
+    vanguardDesktop?: {
+      isDesktop: boolean;
+      platform: string;
+      minimize: () => Promise<void>;
+      toggleMaximize: () => Promise<boolean>;
+      close: () => Promise<void>;
+      pickDirectory: () => Promise<string | null>;
+      saveReport: (defaultName: string, content: string) => Promise<string | false>;
+    };
+  }
+}
+
 export interface ApiEnvelope<T> {
   success: boolean;
   data: T;

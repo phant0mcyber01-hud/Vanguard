@@ -5,15 +5,24 @@ import type {
   DashboardSummary,
   Finding,
   FindingStatus,
+  InstantAuditResult,
+  LocalScanResult,
   Project,
   ReportRecord,
   Scan,
   ScanComparison,
   User,
+  WorkspaceEntry,
+  WorkspaceFilePreview,
+  WorkspacePreset,
 } from '../types';
 
 const TOKEN_STORAGE_KEY = 'vanguard_access_token';
-const API_BASE = import.meta.env.VITE_API_URL || '';
+const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  (typeof window !== 'undefined' && window.location.protocol === 'file:'
+    ? 'http://127.0.0.1:8000'
+    : '');
 
 export class ApiError extends Error {
   status: number;
@@ -272,7 +281,7 @@ export const api = {
   // Reports
   async exportReport(
     scanId: string,
-    format: 'json' | 'sarif',
+    format: 'json' | 'sarif' | 'html',
   ): Promise<{ report_id: string; format: string; created_at: string; content: unknown }> {
     const res = await request<{
       report_id: string;
@@ -285,6 +294,50 @@ export const api = {
 
   async listReports(): Promise<ReportRecord[]> {
     const res = await request<ReportRecord[]>('/api/v1/reports');
+    return res.data;
+  },
+
+  // Desktop Local Workspace & Live Sandbox
+  async getWorkspacePresets(): Promise<{ default_root: string; presets: WorkspacePreset[] }> {
+    const res = await request<{ default_root: string; presets: WorkspacePreset[] }>(
+      '/api/v1/workspace/presets',
+    );
+    return res.data;
+  },
+
+  async browseWorkspace(path?: string): Promise<{
+    current_path: string;
+    parent_path: string | null;
+    entries: WorkspaceEntry[];
+  }> {
+    const q = path ? `?path=${encodeURIComponent(path)}` : '';
+    const res = await request<{
+      current_path: string;
+      parent_path: string | null;
+      entries: WorkspaceEntry[];
+    }>(`/api/v1/workspace/browse${q}`);
+    return res.data;
+  },
+
+  async readWorkspaceFile(rootPath: string, filePath: string): Promise<WorkspaceFilePreview> {
+    const q = new URLSearchParams({ root_path: rootPath, file_path: filePath });
+    const res = await request<WorkspaceFilePreview>(`/api/v1/workspace/file?${q}`);
+    return res.data;
+  },
+
+  async scanLocalDirectory(path: string, projectName?: string): Promise<LocalScanResult> {
+    const res = await request<LocalScanResult>('/api/v1/workspace/scan-local', {
+      method: 'POST',
+      body: JSON.stringify({ path, project_name: projectName || null }),
+    });
+    return res.data;
+  },
+
+  async instantAudit(filename: string, content: string): Promise<InstantAuditResult> {
+    const res = await request<InstantAuditResult>('/api/v1/workspace/instant-audit', {
+      method: 'POST',
+      body: JSON.stringify({ filename, content }),
+    });
     return res.data;
   },
 };

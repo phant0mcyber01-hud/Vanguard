@@ -36,3 +36,4 @@ class FindingStatus(str, enum.Enum):
 class ReportFormat(str, enum.Enum):
     JSON = "json"
     SARIF = "sarif"
+    HTML = "html"

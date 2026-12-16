@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = False
     ALLOW_DEMO_LOGIN: bool = True
+    ALLOW_LOCAL_WORKSPACE: bool = True
 
     SECRET_KEY: str = "vanguard-dev-secret-key-change-me-in-production-64chars-min"
     JWT_ALGORITHM: str = "HS256"

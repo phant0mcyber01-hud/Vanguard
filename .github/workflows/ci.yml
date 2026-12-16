@@ -10,8 +10,38 @@ permissions:
   contents: read
 
 jobs:
+  rust-scanner-core:
+    name: Rust Parallel Scanner Core (cargo test & release build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scanner-core
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            scanner-core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('scanner-core/Cargo.toml') }}
+
+      - name: Run Rust unit tests (Shannon entropy & redaction)
+        run: cargo test
+
+      - name: Build native vanguard-core binary & smoke-scan demo-project
+        run: |
+          cargo build --release
+          ./target/release/vanguard-core scan ../demo-project
+
   backend-and-cli-tests:
-    name: Backend, Security & CLI Pytest Suite
+    name: Python AST Engine, Backend API & CLI Pytest Suite
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -37,7 +67,7 @@ jobs:
           alembic upgrade head
           rm -f ci_verify.db
 
-      - name: Run Unit, Integration, Security, and CLI tests
+      - name: Run Unit, Integration, Desktop Workspace, Security, and CLI tests
         run: pytest -c pytest.ini
 
       - name: Verify CLI entrypoint
@@ -45,8 +75,8 @@ jobs:
           vanguard --help
           vanguard check-tools
 
-  frontend-build:
-    name: Frontend TypeScript & Vite Production Build
+  frontend-and-desktop-check:
+    name: Desktop Workbench UI (TypeScript + Vite Production Build)
     runs-on: ubuntu-latest
     defaults:
       run:

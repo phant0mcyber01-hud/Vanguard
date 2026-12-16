@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  Code2,
   FolderGit2,
   Globe,
+  HardDrive,
   LayoutDashboard,
   Play,
   Radar,
@@ -40,6 +42,26 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const actions = useMemo(() => {
     const base = [
+      {
+        id: 'nav-workspace',
+        label:
+          lang === 'ru'
+            ? 'Открыть: IDE Сканер локальных папок и инспектор кода'
+            : 'Open: Desktop Workspace IDE & Local Folder Scanner',
+        group: 'Workbench',
+        icon: HardDrive,
+        run: () => onNavigate('workspace'),
+      },
+      {
+        id: 'nav-sandbox',
+        label:
+          lang === 'ru'
+            ? 'Открыть: Live Песочница кода (AST · CVE · Авто-патч)'
+            : 'Open: Real-Time Polyglot Code Sandbox & Auto-Patch',
+        group: 'Workbench',
+        icon: Code2,
+        run: () => onNavigate('sandbox'),
+      },
       {
         id: 'act-new-scan',
         label: lang === 'ru' ? 'Запустить новое сканирование (CLI / Симулятор)' : 'Run New Security Scan (CLI / Simulator)',

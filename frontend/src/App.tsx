@@ -8,6 +8,8 @@ import { NewScanModal } from './components/NewScanModal';
 import { VanguardLogo } from './components/VanguardLogo';
 import { LandingAuthPage } from './pages/LandingAuthPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { WorkspaceStudioPage } from './pages/WorkspaceStudioPage';
+import { LiveSandboxPage } from './pages/LiveSandboxPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProjectDetailPage } from './pages/ProjectDetailPage';
 import { ScansPage } from './pages/ScansPage';
@@ -22,6 +24,7 @@ function VanguardConsole() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [lang, setLang] = useState<Lang>(getInitialLang);
   const [section, setSection] = useState<NavSection>('dashboard');
+  const [navHistory, setNavHistory] = useState<NavSection[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -71,24 +74,44 @@ function VanguardConsole() {
   }, [user]);
 
   const handleNavigate = (next: NavSection) => {
+    if (next !== section) {
+      setNavHistory((prev) => [...prev.slice(-12), section]);
+    }
     setSection(next);
     setSelectedProjectId(null);
     setSelectedScanId(null);
+  };
+
+  const handleGoBack = () => {
+    if (selectedScanId) {
+      setSelectedScanId(null);
+      return;
+    }
+    if (selectedProjectId) {
+      setSelectedProjectId(null);
+      return;
+    }
+    if (navHistory.length > 0) {
+      const prev = navHistory[navHistory.length - 1];
+      setNavHistory((h) => h.slice(0, -1));
+      setSection(prev);
+    }
   };
 
   const handleLogout = async () => {
     await api.logout();
     setUser(null);
     setSection('dashboard');
+    setNavHistory([]);
     setSelectedProjectId(null);
     setSelectedScanId(null);
   };
 
   if (checkingAuth) {
     return (
-      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-[#0A0B0E] text-sm text-zinc-400">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-[#08090C] text-sm text-zinc-400">
         <VanguardLogo className="h-10 w-10 animate-pulse" variant="dark" iconOnly />
-        <span className="font-mono text-xs text-zinc-500">Initializing Vanguard Console...</span>
+        <span className="font-mono text-xs text-zinc-500">Initializing Vanguard Studio…</span>
       </div>
     );
   }
@@ -134,6 +157,15 @@ function VanguardConsole() {
             onOpenNewScan={() => setNewScanOpen(true)}
           />
         );
+      case 'workspace':
+        return (
+          <WorkspaceStudioPage
+            lang={lang}
+            onOpenScanDetail={(scanId) => setSelectedScanId(scanId)}
+          />
+        );
+      case 'sandbox':
+        return <LiveSandboxPage lang={lang} />;
       case 'projects':
         return <ProjectsPage onSelectProject={(projectId) => setSelectedProjectId(projectId)} />;
       case 'scans':
@@ -155,6 +187,8 @@ function VanguardConsole() {
         onLangChange={handleLangChange}
         activeSection={section}
         onNavigate={handleNavigate}
+        canGoBack={Boolean(selectedScanId || selectedProjectId || navHistory.length > 0)}
+        onGoBack={handleGoBack}
         onOpenNewScan={() => setNewScanOpen(true)}
         onOpenCommandPalette={() => setCmdOpen(true)}
         globalSearch={globalSearch}
