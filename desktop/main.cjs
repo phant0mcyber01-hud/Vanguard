@@ -43,25 +43,38 @@ async function ensureBackendDaemon() {
   if (alive) return;
 
   const repoRoot = path.resolve(__dirname, '..');
-  const backendDir = path.join(repoRoot, 'backend');
+  const repoBackend = path.join(repoRoot, 'backend');
+  const resBackend = process.resourcesPath ? path.join(process.resourcesPath, 'backend') : '';
+  const backendDir = fs.existsSync(repoBackend) ? repoBackend : resBackend;
+  if (!backendDir || !fs.existsSync(backendDir)) return;
+
   const winUvicorn = path.join(repoRoot, '.venv', 'Scripts', 'uvicorn.exe');
   const nixUvicorn = path.join(repoRoot, '.venv', 'bin', 'uvicorn');
-  const binary = fs.existsSync(winUvicorn)
-    ? winUvicorn
-    : fs.existsSync(nixUvicorn)
-      ? nixUvicorn
-      : 'uvicorn';
 
-  backendProcess = spawn(
-    binary,
-    ['app.main:app', '--host', '127.0.0.1', '--port', '8000'],
-    {
-      cwd: backendDir,
-      shell: false,
-      stdio: 'ignore',
-      windowsHide: true,
-    },
-  );
+  let binary = 'python';
+  let args = ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000'];
+
+  if (fs.existsSync(winUvicorn)) {
+    binary = winUvicorn;
+    args = ['app.main:app', '--host', '127.0.0.1', '--port', '8000'];
+  } else if (fs.existsSync(nixUvicorn)) {
+    binary = nixUvicorn;
+    args = ['app.main:app', '--host', '127.0.0.1', '--port', '8000'];
+  }
+
+  const env = { ...process.env };
+  if (backendDir === resBackend) {
+    const dbPath = path.join(app.getPath('userData'), 'vanguard_desktop.db').replace(/\\/g, '/');
+    env.DATABASE_URL = `sqlite:///${dbPath}`;
+  }
+
+  backendProcess = spawn(binary, args, {
+    cwd: backendDir,
+    env,
+    shell: false,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
 
   for (let i = 0; i < 32; i += 1) {
     await new Promise((r) => setTimeout(r, 250));

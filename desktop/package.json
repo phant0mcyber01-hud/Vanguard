@@ -25,12 +25,30 @@
       "assets/**/*",
       "../frontend/dist/**/*"
     ],
+    "extraResources": [
+      {
+        "from": "../backend",
+        "to": "backend",
+        "filter": [
+          "**/*",
+          "!__pycache__/**",
+          "!**/__pycache__/**",
+          "!*.db",
+          "!*.sqlite*",
+          "!.pytest_cache/**"
+        ]
+      },
+      {
+        "from": "../demo-project",
+        "to": "demo-project"
+      }
+    ],
     "win": {
       "icon": "assets/icon.ico",
       "signAndEditExecutable": false,
       "target": [
-        "portable",
-        "nsis"
+        "nsis",
+        "portable"
       ]
     },
     "mac": {
