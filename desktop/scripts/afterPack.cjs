@@ -26,11 +26,16 @@ function patchWindowsExecutableIcon(exePath, icoPath) {
     iconFile.icons.map((item) => item.data),
   );
 
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
+  const verParts = String(pkg.version || '2.1.0')
+    .split('.')
+    .map((n) => parseInt(n, 10) || 0);
+
   const viList = ResEdit.Resource.VersionInfo.fromEntries(res.entries);
   if (viList.length > 0) {
     const vi = viList[0];
-    vi.setFileVersion(2, 0, 0, 0, targetLang);
-    vi.setProductVersion(2, 0, 0, 0, targetLang);
+    vi.setFileVersion(verParts[0] || 2, verParts[1] || 0, verParts[2] || 0, 0, targetLang);
+    vi.setProductVersion(verParts[0] || 2, verParts[1] || 0, verParts[2] || 0, 0, targetLang);
     vi.setStringValues(
       { lang: targetLang, codepage: 1200 },
       {

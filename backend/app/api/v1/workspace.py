@@ -176,38 +176,44 @@ def get_workspace_presets(auth: AuthContext = Depends(get_auth_context)):
 
     presets: list[dict[str, str]] = []
 
-    if CLONED_REPOS_DIR.is_dir():
-        for cloned in sorted(CLONED_REPOS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
-            if cloned.is_dir():
-                parts = cloned.name.split("__")
-                label = f"{parts[1]}/{parts[2]}" if len(parts) >= 3 else cloned.name
-                presets.append(
-                    {
-                        "label": label,
-                        "path": str(cloned),
-                        "kind": "git-repo",
-                    }
-                )
-            if len(presets) >= 5:
-                break
+    try:
+        if CLONED_REPOS_DIR.is_dir():
+            for cloned in sorted(CLONED_REPOS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+                if cloned.is_dir():
+                    parts = cloned.name.split("__")
+                    label = f"{parts[1]}/{parts[2]}" if len(parts) >= 3 else cloned.name
+                    presets.append(
+                        {
+                            "label": label,
+                            "path": str(cloned),
+                            "kind": "git-repo",
+                        }
+                    )
+                if len(presets) >= 5:
+                    break
+    except OSError:
+        pass
 
-    parent = REPO_ROOT.parent
-    if parent.is_dir():
-        for child in sorted(parent.iterdir()):
-            if (
-                child.is_dir()
-                and not child.name.startswith(".")
-                and "demo" not in child.name.lower()
-            ):
-                presets.append(
-                    {
-                        "label": child.name,
-                        "path": str(child),
-                        "kind": "local-repo",
-                    }
-                )
-            if len(presets) >= 9:
-                break
+    try:
+        parent = REPO_ROOT.parent
+        if parent.is_dir():
+            for child in sorted(parent.iterdir()):
+                if (
+                    child.is_dir()
+                    and not child.name.startswith(".")
+                    and "demo" not in child.name.lower()
+                ):
+                    presets.append(
+                        {
+                            "label": child.name,
+                            "path": str(child),
+                            "kind": "local-repo",
+                        }
+                    )
+                if len(presets) >= 9:
+                    break
+    except OSError:
+        pass
 
     default_root = presets[0]["path"] if presets else str(Path.home())
     return ok({"default_root": default_root, "presets": presets})
@@ -372,15 +378,16 @@ def _execute_and_persist_folder_scan(
             tool=rf.tool,
             rule_id=rf.rule_id,
             title=rf.title,
-            description=f"[{rf.cwe} · {rf.category}] {rf.description}"
-            + (f"\nSnippet: `{rf.code_snippet}`" if rf.code_snippet else ""),
+            description=f"[{rf.cwe}{f' · {rf.owasp}' if rf.owasp else ''} · {rf.category}] {rf.description}"
+            + (f"\nСценарий атаки: {rf.attack_scenario}" if rf.attack_scenario else "")
+            + (f"\nКод: `{rf.code_snippet}`" if rf.code_snippet else ""),
             severity=rf.severity,
             raw_severity=rf.raw_severity,
             file_path=rf.file_path,
             line_start=rf.line_start,
             line_end=rf.line_end,
             recommendation=rf.recommendation
-            + (f"\nSuggested patch:\n{rf.suggested_fix}" if rf.suggested_fix else ""),
+            + (f"\nПредлагаемый патч:\n{rf.suggested_fix}" if rf.suggested_fix else ""),
         )
         for rf in deep_report.findings
     ]

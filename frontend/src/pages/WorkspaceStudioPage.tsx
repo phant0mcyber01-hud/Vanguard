@@ -798,6 +798,11 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
                                 <span className="rounded bg-[#090A0E] px-1.5 py-0.5 font-mono text-[11px] text-[#FF8A73]">
                                   {f.cwe}
                                 </span>
+                                {f.owasp ? (
+                                  <span className="rounded border border-[#242936] bg-[#0B0D12] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                                    {f.owasp}
+                                  </span>
+                                ) : null}
                                 <span className="font-sans font-semibold text-zinc-100">
                                   {f.title}
                                 </span>
@@ -808,6 +813,15 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
                             <p className="mt-1.5 font-sans text-xs leading-relaxed text-zinc-300">
                               {f.description}
                             </p>
+
+                            {f.attack_scenario ? (
+                              <div className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-2.5 py-2 font-sans text-[11.5px] leading-relaxed text-amber-200/90">
+                                <strong className="font-semibold text-amber-300">
+                                  {lang === 'ru' ? 'Сценарий атаки: ' : 'Exploit scenario: '}
+                                </strong>
+                                {f.attack_scenario}
+                              </div>
+                            ) : null}
 
                             <div className="mt-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-2.5">
                               <div className="flex flex-wrap items-center justify-between gap-2">

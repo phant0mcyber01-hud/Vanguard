@@ -51,6 +51,44 @@ cryptography==41.0.1
 `,
   },
   {
+    label: 'Advanced AppSec (SSRF + JWT + SSTI + XXE)',
+    filename: 'gateway_api.py',
+    code: `import jwt
+import random
+import requests
+import tarfile
+from xml.etree import ElementTree as ET
+from flask import render_template_string
+
+def fetch_webhook(target_url: str, raw_xml: str, token: str):
+    claims = jwt.decode(token, options={"verify_signature": False})
+    resp = requests.get(target_url)
+    root = ET.fromstring(raw_xml)
+    otp_token = "".join(random.choice("0123456789") for _ in range(6))
+    return render_template_string(claims["bio"])
+
+def verify_webhook(provided_signature: str, expected_signature: str):
+    return provided_signature == expected_signature
+
+def unpack_backup(archive_path: str):
+    with tarfile.open(archive_path) as tar:
+        tar.extractall("/tmp/backups")
+`,
+  },
+  {
+    label: 'Cloud & CI/CD (GitHub Actions Pwn Request)',
+    filename: '.github/workflows/pr-check.yml',
+    code: `name: Unsafe PR Check
+on: pull_request_target
+permissions: write-all
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Reviewing PR: \${{ github.event.pull_request.title }}"
+`,
+  },
+  {
     label: 'Dockerfile IaC Hardening',
     filename: 'Dockerfile',
     code: `FROM python:latest
@@ -231,17 +269,31 @@ export const LiveSandboxPage: React.FC<LiveSandboxPageProps> = ({ lang }) => {
                   className="rounded-xl border border-[#222633] bg-[#0B0D12] p-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <SeverityBadge severity={f.severity} />
                       <span className="font-mono text-[11px] text-[#FF8A73]">{f.cwe}</span>
+                      {f.owasp ? (
+                        <span className="rounded border border-[#242936] bg-[#12151E] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                          {f.owasp}
+                        </span>
+                      ) : null}
                     </div>
                     <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                      Line {f.line_start}
+                      {lang === 'ru' ? `Строка ${f.line_start}` : `Line ${f.line_start}`}
                     </span>
                   </div>
 
                   <p className="mt-2 text-xs font-semibold text-zinc-100">{f.title}</p>
                   <p className="mt-1 text-xs leading-relaxed text-zinc-400">{f.description}</p>
+
+                  {f.attack_scenario ? (
+                    <div className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-2.5 py-2 text-[11px] leading-relaxed text-amber-200/90">
+                      <strong className="font-semibold text-amber-300">
+                        {lang === 'ru' ? 'Сценарий атаки: ' : 'Exploit scenario: '}
+                      </strong>
+                      {f.attack_scenario}
+                    </div>
+                  ) : null}
 
                   {f.code_snippet ? (
                     <pre className="mt-2 overflow-x-auto rounded border border-[#1C202B] bg-[#07080B] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300">

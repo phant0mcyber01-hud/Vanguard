@@ -174,9 +174,11 @@ export interface RichInlineFinding {
   tool: string;
   rule_id: string;
   cwe: string;
+  owasp?: string;
   category: string;
   title: string;
   description: string;
+  attack_scenario?: string;
   severity: Severity;
   raw_severity: string;
   file_path: string;

@@ -41,12 +41,12 @@ jobs:
 
       - name: Build optimized frontend bundle
         run: |
-          npm --prefix frontend ci
+          npm --prefix frontend install --no-audit --no-fund
           npm --prefix frontend run build
 
       - name: Install desktop dependencies & Electron binary
         run: |
-          npm --prefix desktop ci
+          npm --prefix desktop install --no-audit --no-fund
           node desktop/node_modules/electron/install.js
 
       - name: Sync desktop package version from release tag
