@@ -16,6 +16,15 @@ contextBridge.exposeInMainWorld('vanguardDesktop', {
     ipcRenderer.invoke('vanguard:save-report', { defaultName, content }),
   revealInExplorer: (targetPath) =>
     ipcRenderer.invoke('vanguard:reveal-path', targetPath),
+  getAppVersion: () => ipcRenderer.invoke('vanguard:get-app-version'),
+  getUpdateState: () => ipcRenderer.invoke('vanguard:update-state'),
+  checkForUpdates: () => ipcRenderer.invoke('vanguard:update-check'),
+  installUpdate: () => ipcRenderer.invoke('vanguard:update-install'),
+  onUpdateStatus: (callback) => {
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('vanguard:update-status', handler);
+    return () => ipcRenderer.removeListener('vanguard:update-status', handler);
+  },
   onMenuCommand: (callback) => {
     const handler = (_event, command) => callback(command);
     ipcRenderer.on('vanguard:command', handler);

@@ -3,11 +3,14 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
+const { createUpdater } = require('./updater.cjs');
 
 let mainWindow = null;
 let tray = null;
 let backendProcess = null;
 let isQuitting = false;
+let updater = null;
+let updateInterval = null;
 
 const ICON_PNG = path.join(__dirname, 'assets', 'icon.png');
 const ICON_ICO = path.join(__dirname, 'assets', 'icon.ico');
@@ -100,6 +103,13 @@ function createTray() {
     { label: 'Show Vanguard Studio', click: () => mainWindow && mainWindow.show() },
     { label: 'Open Workspace Folder…', click: () => sendCommand('open-folder') },
     { label: 'Open Live AST Sandbox', click: () => sendCommand('open-sandbox') },
+    {
+      label: 'Check for Updates…',
+      click: () => {
+        if (mainWindow) mainWindow.show();
+        if (updater) updater.checkForUpdates();
+      },
+    },
     { type: 'separator' },
     {
       label: 'Quit Vanguard Studio',
@@ -223,11 +233,49 @@ ipcMain.handle('vanguard:reveal-path', (_event, targetPath) => {
   return false;
 });
 
+ipcMain.handle('vanguard:get-app-version', () => app.getVersion());
+
+ipcMain.handle('vanguard:update-state', () => (updater ? updater.getState() : null));
+
+ipcMain.handle('vanguard:update-check', async () => {
+  if (!updater) return null;
+  return updater.checkForUpdates();
+});
+
+ipcMain.handle('vanguard:update-install', async () => {
+  if (!updater) return null;
+  return updater.downloadAndInstallUpdate();
+});
+
 app.whenReady().then(async () => {
   app.setAppUserModelId('security.vanguard.studio');
+  updater = createUpdater(
+    (statusPayload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('vanguard:update-status', statusPayload);
+      }
+    },
+    () => {
+      isQuitting = true;
+      if (backendProcess) {
+        try {
+          backendProcess.kill();
+        } catch (_) {}
+      }
+    },
+  );
+
   await ensureBackendDaemon();
   createDesktopWindow();
   createTray();
+
+  // Check for updates silently 5s after launch and every 4 hours (never installs without user click)
+  setTimeout(() => {
+    if (updater) updater.checkForUpdates().catch(() => {});
+  }, 5000);
+  updateInterval = setInterval(() => {
+    if (updater) updater.checkForUpdates().catch(() => {});
+  }, 4 * 60 * 60 * 1000);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createDesktopWindow();
@@ -236,6 +284,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  if (updateInterval) clearInterval(updateInterval);
 });
 
 app.on('window-all-closed', () => {

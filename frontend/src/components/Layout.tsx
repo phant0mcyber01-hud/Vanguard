@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ArrowDownToLine,
   ArrowLeft,
   BarChart3,
   Code2,
@@ -20,8 +21,9 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import type { User } from '../types';
+import type { DesktopUpdateState, User } from '../types';
 import { VanguardLogo } from './VanguardLogo';
+import { UpdateBanner } from './UpdateBanner';
 import { type Lang, translations } from '../i18n/translations';
 
 export type NavSection =
@@ -68,8 +70,28 @@ export const Layout: React.FC<LayoutProps> = ({
   const t = translations[lang];
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const isElectron = Boolean(window.vanguardDesktop?.isDesktop);
   const isMacDesktop = isElectron && window.vanguardDesktop?.platform === 'darwin';
+
+  useEffect(() => {
+    if (!isElectron) return;
+    window.vanguardDesktop?.getUpdateState?.().then((s) => {
+      if (s) setUpdateState(s);
+    });
+    return window.vanguardDesktop?.onUpdateStatus?.((next) => {
+      setUpdateState(next);
+      if (next.status === 'available' || next.status === 'downloading') {
+        setUpdateDismissed(false);
+      }
+    });
+  }, [isElectron]);
+
+  const handleInstallUpdate = () => {
+    setUpdateDismissed(false);
+    window.vanguardDesktop?.installUpdate?.();
+  };
 
   const initials = (user.full_name || user.email)
     .split(/[\s@._-]+/)
@@ -467,6 +489,31 @@ export const Layout: React.FC<LayoutProps> = ({
         </div>
 
         <div className="flex items-center gap-3 tabular-nums">
+          {updateState &&
+          (updateState.status === 'available' ||
+            updateState.status === 'downloading' ||
+            updateState.status === 'downloaded') ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (updateDismissed) {
+                  setUpdateDismissed(false);
+                } else {
+                  handleInstallUpdate();
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded bg-[#F05032]/20 px-2 py-0.5 font-sans text-[10.5px] font-medium text-[#FF8A73] transition hover:bg-[#F05032] hover:text-white"
+            >
+              <ArrowDownToLine className="h-3 w-3" />
+              <span>
+                {updateState.status === 'downloading'
+                  ? `${updateState.progress}%`
+                  : lang === 'ru'
+                    ? `Обновление v${updateState.latestVersion}`
+                    : `Update v${updateState.latestVersion}`}
+              </span>
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onOpenCommandPalette}
@@ -478,6 +525,14 @@ export const Layout: React.FC<LayoutProps> = ({
           <span className="text-zinc-300">{user.full_name || user.email}</span>
         </div>
       </footer>
+
+      <UpdateBanner
+        update={updateState}
+        lang={lang}
+        dismissed={updateDismissed}
+        onDismiss={() => setUpdateDismissed(true)}
+        onInstall={handleInstallUpdate}
+      />
     </div>
   );
 };

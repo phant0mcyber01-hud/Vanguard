@@ -1,7 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Eye, EyeOff, KeyRound, Lock, Plus, Terminal, Trash2 } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Plus,
+  RefreshCw,
+  Terminal,
+  Trash2,
+} from 'lucide-react';
 import { api, ApiError } from '../api/client';
-import type { CliToken, User } from '../types';
+import type { CliToken, DesktopUpdateState, User } from '../types';
 import type { Lang } from '../i18n/translations';
 import { useToast } from '../components/Toast';
 
@@ -25,6 +37,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, lang = 'ru' })
   const [showNewPw, setShowNewPw] = useState(false);
   const [updatingPw, setUpdatingPw] = useState(false);
 
+  const isDesktop = Boolean(window.vanguardDesktop?.isDesktop);
+  const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(null);
+
   const load = async () => {
     const list = await api.listCliTokens();
     setTokens(list);
@@ -32,7 +47,37 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, lang = 'ru' })
 
   useEffect(() => {
     load();
-  }, []);
+    if (!isDesktop) return;
+    window.vanguardDesktop?.getUpdateState?.().then((s) => {
+      if (s) setUpdateState(s);
+    });
+    return window.vanguardDesktop?.onUpdateStatus?.((next) => setUpdateState(next));
+  }, [isDesktop]);
+
+  const handleCheckUpdates = async () => {
+    if (!window.vanguardDesktop?.checkForUpdates) return;
+    const res = await window.vanguardDesktop.checkForUpdates();
+    if (res) {
+      setUpdateState(res);
+      if (res.status === 'up-to-date') {
+        pushToast(
+          lang === 'ru'
+            ? `Установлена последняя версия (v${res.currentVersion})`
+            : `You are on the latest version (v${res.currentVersion})`,
+          'success',
+        );
+      } else if (res.status === 'available') {
+        pushToast(
+          lang === 'ru'
+            ? `Найдено обновление v${res.latestVersion}`
+            : `Update v${res.latestVersion} is available`,
+          'info',
+        );
+      } else if (res.status === 'error') {
+        pushToast(res.error || 'Update check failed', 'error');
+      }
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,6 +164,106 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, lang = 'ru' })
             <p className="mt-1 font-mono text-xs text-zinc-400">{user.id}</p>
           </div>
         </div>
+      </div>
+
+      {/* Desktop Application Updates Card */}
+      <div className="vg-panel rounded-xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-100">
+              {lang === 'ru' ? 'Обновления приложения' : 'Application Updates'}
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              {lang === 'ru'
+                ? 'Vanguard Studio проверяет новые релизы на GitHub и устанавливает обновление только по вашему нажатию.'
+                : 'Vanguard Studio checks GitHub Releases automatically and only installs updates when you click Update.'}
+            </p>
+          </div>
+
+          {isDesktop ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={updateState?.status === 'checking' || updateState?.status === 'downloading'}
+                onClick={handleCheckUpdates}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#242936] bg-[#131620] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${updateState?.status === 'checking' ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {updateState?.status === 'checking'
+                    ? lang === 'ru'
+                      ? 'Проверка…'
+                      : 'Checking…'
+                    : lang === 'ru'
+                      ? 'Проверить обновления'
+                      : 'Check for updates'}
+                </span>
+              </button>
+
+              {updateState &&
+              (updateState.status === 'available' || updateState.status === 'downloaded') ? (
+                <button
+                  type="button"
+                  onClick={() => window.vanguardDesktop?.installUpdate?.()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#F05032] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#DC4225]"
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5" />
+                  <span>
+                    {lang === 'ru'
+                      ? `Обновить до v${updateState.latestVersion}`
+                      : `Update to v${updateState.latestVersion}`}
+                  </span>
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <a
+              href="https://github.com/phant0mcyber01-hud/Vanguard/releases"
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-lg border border-[#242936] bg-[#131620] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
+            >
+              {lang === 'ru' ? 'Открыть GitHub Releases' : 'View GitHub Releases'}
+            </a>
+          )}
+        </div>
+
+        {isDesktop ? (
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#1D212B] bg-[#0B0D12] px-3.5 py-2.5 text-xs">
+            <div className="flex items-center gap-3 font-mono">
+              <span className="text-zinc-400">
+                {lang === 'ru' ? 'Текущая версия:' : 'Installed:'}{' '}
+                <strong className="text-zinc-100">v{updateState?.currentVersion || '2.0.0'}</strong>
+              </span>
+              {updateState?.status === 'up-to-date' ? (
+                <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-sans text-[11px] text-emerald-400">
+                  {lang === 'ru' ? 'Актуальная версия' : 'Up to date'}
+                </span>
+              ) : updateState?.status === 'available' ? (
+                <span className="rounded bg-[#F05032]/15 px-2 py-0.5 font-sans text-[11px] font-medium text-[#FF8A73]">
+                  {lang === 'ru'
+                    ? `Доступна v${updateState.latestVersion}`
+                    : `v${updateState.latestVersion} available`}
+                </span>
+              ) : updateState?.status === 'downloading' ? (
+                <span className="font-mono text-[#FF8A73] tabular-nums">
+                  {lang === 'ru' ? 'Загрузка:' : 'Downloading:'} {updateState.progress}%
+                </span>
+              ) : updateState?.status === 'error' ? (
+                <span className="font-sans text-red-400">{updateState.error}</span>
+              ) : null}
+            </div>
+
+            {updateState?.checkedAt ? (
+              <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                {lang === 'ru' ? 'Проверено:' : 'Checked:'}{' '}
+                {new Date(updateState.checkedAt).toLocaleTimeString()}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* Password Update */}

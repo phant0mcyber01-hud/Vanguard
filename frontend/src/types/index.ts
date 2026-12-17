@@ -231,6 +231,21 @@ export interface InstantAuditResult {
   findings: RichInlineFinding[];
 }
 
+export interface DesktopUpdateState {
+  status: 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'downloaded' | 'error';
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseNotes: string | null;
+  releaseUrl: string;
+  assetName: string | null;
+  assetUrl: string | null;
+  assetSize: number;
+  downloadedPath: string | null;
+  progress: number;
+  error: string | null;
+  checkedAt: string | null;
+}
+
 declare global {
   interface Window {
     vanguardDesktop?: {
@@ -247,6 +262,11 @@ declare global {
       pickDirectory: () => Promise<string | null>;
       saveReport: (defaultName: string, content: string) => Promise<string | false>;
       revealInExplorer?: (targetPath: string) => Promise<boolean>;
+      getAppVersion?: () => Promise<string>;
+      getUpdateState?: () => Promise<DesktopUpdateState | null>;
+      checkForUpdates?: () => Promise<DesktopUpdateState | null>;
+      installUpdate?: () => Promise<DesktopUpdateState | null>;
+      onUpdateStatus?: (callback: (state: DesktopUpdateState) => void) => () => void;
       onMenuCommand?: (callback: (command: string) => void) => () => void;
     };
   }

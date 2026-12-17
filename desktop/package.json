@@ -32,9 +32,15 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "updater.cjs",
       "assets/**/*",
       "../frontend/dist/**/*"
     ],
+    "publish": {
+      "provider": "github",
+      "owner": "phant0mcyber01-hud",
+      "repo": "Vanguard"
+    },
     "extraResources": [
       {
         "from": "../backend",
