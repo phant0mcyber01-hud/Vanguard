@@ -172,12 +172,15 @@ function createDesktopWindow() {
   });
 
   const devUrl = process.env.VANGUARD_DEV_URL;
-  const builtIndex = path.resolve(__dirname, '..', 'frontend', 'dist', 'index.html');
+  const packagedIndex = path.join(__dirname, 'renderer', 'index.html');
+  const repoBuiltIndex = path.resolve(__dirname, '..', 'frontend', 'dist', 'index.html');
 
   if (devUrl) {
     mainWindow.loadURL(devUrl);
-  } else if (fs.existsSync(builtIndex)) {
-    mainWindow.loadFile(builtIndex);
+  } else if (fs.existsSync(packagedIndex)) {
+    mainWindow.loadFile(packagedIndex);
+  } else if (fs.existsSync(repoBuiltIndex)) {
+    mainWindow.loadFile(repoBuiltIndex);
   } else {
     mainWindow.loadURL('http://127.0.0.1:5173');
   }

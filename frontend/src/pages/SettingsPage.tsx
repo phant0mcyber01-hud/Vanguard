@@ -55,27 +55,42 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, lang = 'ru' })
   }, [isDesktop]);
 
   const handleCheckUpdates = async () => {
-    if (!window.vanguardDesktop?.checkForUpdates) return;
-    const res = await window.vanguardDesktop.checkForUpdates();
-    if (res) {
-      setUpdateState(res);
-      if (res.status === 'up-to-date') {
-        pushToast(
-          lang === 'ru'
-            ? `Установлена последняя версия (v${res.currentVersion})`
-            : `You are on the latest version (v${res.currentVersion})`,
-          'success',
-        );
-      } else if (res.status === 'available') {
-        pushToast(
-          lang === 'ru'
-            ? `Найдено обновление v${res.latestVersion}`
-            : `Update v${res.latestVersion} is available`,
-          'info',
-        );
-      } else if (res.status === 'error') {
-        pushToast(res.error || 'Update check failed', 'error');
+    if (!window.vanguardDesktop?.checkForUpdates) {
+      pushToast(
+        lang === 'ru'
+          ? 'У вас открыта старая оболочка Desktop без модуля обновлений — установите свежий Setup.exe один раз.'
+          : 'This older desktop shell does not include the updater bridge — install the latest Setup.exe once.',
+        'error',
+      );
+      return;
+    }
+    try {
+      const res = await window.vanguardDesktop.checkForUpdates();
+      if (res) {
+        setUpdateState(res);
+        if (res.status === 'up-to-date') {
+          pushToast(
+            lang === 'ru'
+              ? `Установлена последняя версия (v${res.currentVersion})`
+              : `You are on the latest version (v${res.currentVersion})`,
+            'success',
+          );
+        } else if (res.status === 'available') {
+          pushToast(
+            lang === 'ru'
+              ? `Найдено обновление v${res.latestVersion}`
+              : `Update v${res.latestVersion} is available`,
+            'info',
+          );
+        } else if (res.status === 'error') {
+          pushToast(res.error || 'Update check failed', 'error');
+        }
       }
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'Unable to check for updates',
+        'error',
+      );
     }
   };
 
