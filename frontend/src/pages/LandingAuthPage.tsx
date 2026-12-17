@@ -34,6 +34,7 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
   onLangChange,
 }) => {
   const isElectron = Boolean(window.vanguardDesktop?.isDesktop);
+  const isMacDesktop = isElectron && window.vanguardDesktop?.platform === 'darwin';
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -188,7 +189,11 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
   return (
     <div className="flex min-h-[100dvh] flex-col bg-[#090A0E] text-[#F4F4F5]">
       {/* Top Window Bar (supports frameless Electron dragging & controls) */}
-      <header className="app-drag flex h-11 shrink-0 items-center justify-between border-b border-[#1D212B] bg-[#0C0E13] px-4 select-none">
+      <header
+        className={`app-drag flex h-11 shrink-0 items-center justify-between border-b border-[#1D212B] bg-[#0C0E13] pr-4 select-none ${
+          isMacDesktop ? 'pl-20' : 'pl-4'
+        }`}
+      >
         <div className="flex items-center gap-2.5">
           <VanguardLogo className="h-5 w-auto" variant="dark" />
         </div>
@@ -225,7 +230,7 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
             <span>GitHub</span>
           </a>
 
-          {isElectron ? (
+          {isElectron && !isMacDesktop ? (
             <div className="ml-1 flex items-center border-l border-[#1D212B] pl-1.5">
               <button
                 type="button"

@@ -69,6 +69,7 @@ export const Layout: React.FC<LayoutProps> = ({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const isElectron = Boolean(window.vanguardDesktop?.isDesktop);
+  const isMacDesktop = isElectron && window.vanguardDesktop?.platform === 'darwin';
 
   const initials = (user.full_name || user.email)
     .split(/[\s@._-]+/)
@@ -285,7 +286,11 @@ export const Layout: React.FC<LayoutProps> = ({
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#090A0E] text-[#F4F4F5]">
       {/* VS Code Style Top Titlebar */}
-      <header className="app-drag flex h-10 shrink-0 items-center justify-between border-b border-[#1D212B] bg-[#0C0E13] px-3 select-none">
+      <header
+        className={`app-drag flex h-10 shrink-0 items-center justify-between border-b border-[#1D212B] bg-[#0C0E13] pr-3 select-none ${
+          isMacDesktop ? 'pl-20' : 'pl-3'
+        }`}
+      >
         <div className="app-no-drag flex items-center gap-2">
           <button
             type="button"
@@ -381,7 +386,7 @@ export const Layout: React.FC<LayoutProps> = ({
             </span>
           </button>
 
-          {isElectron ? (
+          {isElectron && !isMacDesktop ? (
             <div className="ml-1 flex items-center border-l border-[#1D212B] pl-1">
               <button
                 type="button"

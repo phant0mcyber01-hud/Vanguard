@@ -3,13 +3,23 @@
   "productName": "Vanguard Studio",
   "version": "2.0.0",
   "author": "Vanguard Security Team",
-  "description": "Vanguard Native Desktop DevSecOps & Code Security Workbench",
+  "description": "Cross-platform native desktop workbench for code and repository security auditing (Windows, macOS, Linux)",
+  "keywords": [
+    "cross-platform",
+    "devsecops",
+    "security",
+    "windows",
+    "macos",
+    "linux",
+    "electron"
+  ],
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "dev": "set VANGUARD_DEV_URL=http://127.0.0.1:5173&& electron .",
-    "pack": "electron-builder --dir",
-    "dist": "electron-builder"
+    "dev": "VANGUARD_DEV_URL=http://127.0.0.1:5173 electron .",
+    "pack": "electron-builder --dir -c.electronDist=node_modules/electron/dist",
+    "dist": "electron-builder",
+    "dist:local": "electron-builder -c.electronDist=node_modules/electron/dist"
   },
   "devDependencies": {
     "electron": "^33.2.1",
@@ -18,7 +28,6 @@
   "build": {
     "appId": "security.vanguard.studio",
     "productName": "Vanguard Studio",
-    "electronDist": "node_modules/electron/dist",
     "afterPack": "./scripts/afterPack.cjs",
     "files": [
       "main.cjs",
@@ -65,14 +74,23 @@
     },
     "mac": {
       "icon": "assets/icon.png",
+      "category": "public.app-category.developer-tools",
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ]
     },
     "linux": {
       "icon": "assets/icon.png",
+      "category": "Development",
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb"
       ]
     }
   }

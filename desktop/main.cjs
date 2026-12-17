@@ -51,7 +51,7 @@ async function ensureBackendDaemon() {
   const winUvicorn = path.join(repoRoot, '.venv', 'Scripts', 'uvicorn.exe');
   const nixUvicorn = path.join(repoRoot, '.venv', 'bin', 'uvicorn');
 
-  let binary = 'python';
+  let binary = process.platform === 'win32' ? 'python' : 'python3';
   let args = ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000'];
 
   if (fs.existsSync(winUvicorn)) {
@@ -119,11 +119,13 @@ function createTray() {
 }
 
 function createDesktopWindow() {
-  const windowIcon = fs.existsSync(ICON_ICO)
-    ? ICON_ICO
-    : fs.existsSync(ICON_PNG)
-      ? ICON_PNG
-      : undefined;
+  const isMac = process.platform === 'darwin';
+  const windowIcon =
+    process.platform === 'win32' && fs.existsSync(ICON_ICO)
+      ? ICON_ICO
+      : fs.existsSync(ICON_PNG)
+        ? ICON_PNG
+        : undefined;
 
   mainWindow = new BrowserWindow({
     width: 1460,
@@ -131,11 +133,12 @@ function createDesktopWindow() {
     minWidth: 1060,
     minHeight: 680,
     show: false,
-    frame: false,
-    titleBarStyle: 'hidden',
-    backgroundColor: '#08090C',
+    frame: isMac,
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 14, y: 12 } } : {}),
+    backgroundColor: '#090A0E',
     icon: windowIcon,
-    title: 'Vanguard Studio — DevSecOps Workbench',
+    title: 'Vanguard Studio',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

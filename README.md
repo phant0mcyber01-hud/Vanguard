@@ -5,6 +5,7 @@
 <br />
 
 [![Vanguard CI](https://github.com/phant0mcyber01-hud/Vanguard/actions/workflows/ci.yml/badge.svg)](https://github.com/phant0mcyber01-hud/Vanguard/actions/workflows/ci.yml)
+[![Cross-Platform](https://img.shields.io/badge/Cross--Platform-Windows_·_macOS_·_Linux-F05032)](.github/workflows/release.yml)
 [![Rust Core](https://img.shields.io/badge/Rust-Parallel_Core-F05032?logo=rust&logoColor=white)](scanner-core/)
 [![Electron Desktop](https://img.shields.io/badge/Desktop-Electron_Studio-47848F?logo=electron&logoColor=white)](desktop/)
 [![Python 3.12 + AST](https://img.shields.io/badge/Python_3.12-AST_&_FastAPI-3776AB?logo=python&logoColor=white)](backend/)
@@ -12,11 +13,26 @@
 [![SARIF 2.1.0](https://img.shields.io/badge/Export-HTML_·_SARIF_2.1.0_·_JSON-10B981)](docs/API.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-zinc.svg)](LICENSE)
 
-**Десктопная и серверная среда аудита безопасности исходного кода, локальных проектов и GitHub / Git-репозиториев.**
+**Кроссплатформенная среда аудита безопасности исходного кода, локальных проектов и GitHub / Git-репозиториев для Windows, macOS и Linux.**
 
 [**Архитектура**](docs/ARCHITECTURE.md) · [**REST API v1**](docs/API.md) · [**CLI & Scanner Engine**](docs/CLI.md) · [**Модель безопасности**](docs/SECURITY.md)
 
 </div>
+
+---
+
+## Кроссплатформенная поддержка
+
+**Vanguard Studio** изначально спроектирован как **кроссплатформенное приложение** — единая кодовая база собирается и работает нативно на **Windows**, **macOS** (Apple Silicon `arm64` и Intel `x64`), **Linux** (`AppImage` / `.deb`) и в **Docker**:
+
+| Платформа | Поддерживаемые форматы | Запуск из репозитория | Особенности интеграции |
+|---|---|---|---|
+| **Windows 10 / 11 (x64)** | NSIS-установщик `.exe`, Portable `.exe` | [`start-desktop.bat`](start-desktop.bat) | Вшитая многослойная PE-иконка, системный трей, диалоги Проводника Windows |
+| **macOS (Apple Silicon & Intel)** | Универсальные сборки `.dmg` (`arm64` + `x64`) | [`start-desktop.sh`](start-desktop.sh) | Нативный `hiddenInset` заголовок окна с системными кнопками слева, Dock / Finder интеграция |
+| **Linux (x64)** | `.AppImage`, `.deb` | [`start-desktop.sh`](start-desktop.sh) | Безрамочное окно, нативный файловый диалог ОС, системный трей |
+| **Web / Сервер / CI** | Docker Compose, Python CLI, Rust binary | `docker compose up -d` | PostgreSQL 16 + Redis 7 + Celery + адаптивный веб-интерфейс |
+
+Автоматическая матричная сборка установочных пакетов сразу под **Windows, macOS и Linux** настроена в [`.github/workflows/release.yml`](.github/workflows/release.yml) (запускается по тегу `v*` или вручную через *Actions → Release Cross-Platform Desktop Builds*).
 
 ---
 
@@ -58,18 +74,24 @@
 
 ## Сборка и запуск
 
-### 1. Запуск или сборка нативного Windows Desktop (`.exe`)
+### 1. Запуск нативного десктоп-приложения (Windows / macOS / Linux)
 
-Быстрый запуск в режиме рабочего стола:
+**Windows:**
 ```bat
 start-desktop.bat
 ```
 
-Полная сборка установщика **`Vanguard Studio Setup 2.0.0.exe`** (NSIS) и **`Vanguard Studio 2.0.0.exe`** (Portable):
+**macOS / Linux:**
+```bash
+chmod +x start-desktop.sh
+./start-desktop.sh
+```
+
+Ручная сборка установочных пакетов (`.exe` / `.dmg` / `.AppImage` / `.deb`):
 ```bash
 # 1. Python-окружение
-python -m venv .venv
-.venv\Scripts\activate
+python3 -m venv .venv
+# Windows: .venv\Scripts\activate  |  macOS/Linux: source .venv/bin/activate
 pip install -r backend/requirements.txt
 pip install -e cli
 
@@ -77,12 +99,12 @@ pip install -e cli
 npm --prefix frontend install
 npm --prefix frontend run build
 
-# 3. Установка Electron и сборка установщика Windows (.exe с вшитой иконкой Vanguard)
+# 3. Установка Electron и сборка пакета под текущую ОС
 npm --prefix desktop install
 node desktop/node_modules/electron/install.js
-npm --prefix desktop run dist
+npm --prefix desktop run dist:local
 ```
-Готовые исполняемые файлы появятся в `desktop/dist/`.
+Готовые установщики появятся в `desktop/dist/` (для автоматической кроссплатформенной сборки всех 3 ОС используйте workflow `Release Cross-Platform Desktop Builds` в GitHub Actions).
 
 ### 2. Сборка многопоточного ядра на Rust (`vanguard-core`)
 
