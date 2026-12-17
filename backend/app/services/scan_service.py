@@ -87,6 +87,12 @@ def get_owned_scan(db: Session, user: User, scan_id: uuid.UUID) -> Scan:
     return scan
 
 
+def delete_scan(db: Session, user: User, scan_id: uuid.UUID) -> None:
+    scan = get_owned_scan(db, user, scan_id)
+    db.delete(scan)
+    db.commit()
+
+
 def create_scan(
     db: Session,
     user: User,

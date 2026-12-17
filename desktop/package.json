@@ -1,8 +1,9 @@
 {
   "name": "vanguard-desktop",
   "productName": "Vanguard Studio",
-  "version": "2.1.1",
-  "author": "Vanguard Security Team",
+  "version": "2.2.0",
+  "author": "Vanguard Security Team <security@vanguard.dev>",
+  "homepage": "https://github.com/phant0mcyber01-hud/Vanguard",
   "description": "Cross-platform native desktop workbench for code and repository security auditing (Windows, macOS, Linux)",
   "keywords": [
     "cross-platform",

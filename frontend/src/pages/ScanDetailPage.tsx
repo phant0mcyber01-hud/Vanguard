@@ -1,21 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Download } from 'lucide-react';
+import { ArrowLeft, Download, Trash2 } from 'lucide-react';
 import { api } from '../api/client';
 import type { Finding, FindingStatus, Scan } from '../types';
+import type { Lang } from '../i18n/translations';
 import { FindingDrawer } from '../components/FindingDrawer';
 import { SeverityBadge } from '../components/SeverityBadge';
 import { FindingStatusBadge, ScanStatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/Toast';
 
 interface ScanDetailPageProps {
   scanId: string;
   onBack: () => void;
+  lang?: Lang;
 }
 
-export const ScanDetailPage: React.FC<ScanDetailPageProps> = ({ scanId, onBack }) => {
+export const ScanDetailPage: React.FC<ScanDetailPageProps> = ({
+  scanId,
+  onBack,
+  lang = 'ru',
+}) => {
+  const { pushToast } = useToast();
   const [scan, setScan] = useState<Scan | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
   const [selectedFinding, setSelectedFinding] = useState<Finding | null>(null);
   const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -52,6 +61,24 @@ export const ScanDetailPage: React.FC<ScanDetailPageProps> = ({ scanId, onBack }
     const updated = await api.updateFindingStatus(findingId, status, comment);
     setFindings((prev) => prev.map((item) => (item.id === findingId ? updated : item)));
     setSelectedFinding(updated);
+  };
+
+  const handleDeleteScan = async () => {
+    const confirmed = window.confirm(
+      lang === 'ru'
+        ? 'Удалить этот аудит и все связанные с ним находки и отчёты?'
+        : 'Delete this audit and all associated findings and reports?',
+    );
+    if (!confirmed) return;
+    setDeleting(true);
+    try {
+      await api.deleteScan(scanId);
+      pushToast(lang === 'ru' ? 'Аудит удалён' : 'Audit deleted', 'success');
+      onBack();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to delete audit', 'error');
+      setDeleting(false);
+    }
   };
 
   if (loading || !scan) {
@@ -98,6 +125,15 @@ export const ScanDetailPage: React.FC<ScanDetailPageProps> = ({ scanId, onBack }
             >
               <Download className="h-3.5 w-3.5" />
               <span>Export SARIF 2.1.0</span>
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleDeleteScan}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-400 hover:bg-red-500/20 disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{lang === 'ru' ? 'Удалить аудит' : 'Delete audit'}</span>
             </button>
           </div>
         </div>

@@ -124,6 +124,13 @@ def test_full_api_lifecycle_and_reports(client):
     assert dash.json()["data"]["total_projects"] == 1
     assert dash.json()["data"]["total_findings"] == 3
 
+    # 6b. Delete individual scan cleans up findings & reports while preserving project
+    del_scan = client.delete(f"/api/v1/scans/{scan_id}", headers=headers)
+    assert del_scan.status_code == 200
+    assert client.get(f"/api/v1/scans/{scan_id}", headers=headers).status_code == 404
+    assert client.get(f"/api/v1/projects/{project_id}/findings", headers=headers).json()["data"] == []
+    assert client.get(f"/api/v1/projects/{project_id}", headers=headers).status_code == 200
+
     # 7. Delete project cleans up cleanly
     deleted = client.delete(f"/api/v1/projects/{project_id}", headers=headers)
     assert deleted.status_code == 200

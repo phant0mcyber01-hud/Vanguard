@@ -12,7 +12,13 @@ from app.schemas.scan import ScanResultsSubmitRequest
 from app.services.auth_service import AuthContext, require_scope
 from app.services.comparison_service import compare_scans
 from app.services.report_service import generate_scan_report
-from app.services.scan_service import build_scan_response, get_owned_scan, list_scans, submit_scan_results
+from app.services.scan_service import (
+    build_scan_response,
+    delete_scan,
+    get_owned_scan,
+    list_scans,
+    submit_scan_results,
+)
 
 logger = logging.getLogger("vanguard.api.scans")
 router = APIRouter(prefix="/scans", tags=["scans"])
@@ -51,6 +57,18 @@ def get_scan_endpoint(
     require_scope(auth, "scans:read")
     scan = get_owned_scan(db, auth.user, scan_id)
     return ok(build_scan_response(db, scan).model_dump(mode="json"))
+
+
+@router.delete("/{scan_id}")
+def delete_scan_endpoint(
+    scan_id: uuid.UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    require_scope(auth, "scans:write")
+    delete_scan(db, auth.user, scan_id)
+    logger.info("Deleted scan %s for user %s", scan_id, auth.user.id)
+    return ok({"deleted": True, "id": str(scan_id)})
 
 
 @router.post("/{scan_id}/results")

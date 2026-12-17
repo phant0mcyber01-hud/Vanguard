@@ -11,6 +11,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { DashboardSummary, Scan } from '../types';
@@ -110,6 +111,28 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       pushToast(`${filename} downloaded`, 'success');
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Export failed', 'error');
+    }
+  };
+
+  const handleDeleteScan = async (scan: Scan, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setOpenMenuId(null);
+    const label = `${scan.project_name || 'Project'} (#${scan.id.slice(0, 8)})`;
+    const ok = window.confirm(
+      lang === 'ru'
+        ? `Удалить аудит ${label} и все связанные с ним находки и отчёты?`
+        : `Delete audit ${label} and all associated findings and reports?`,
+    );
+    if (!ok) return;
+    try {
+      await api.deleteScan(scan.id);
+      pushToast(
+        lang === 'ru' ? `Аудит ${label} удалён` : `Deleted audit ${label}`,
+        'success',
+      );
+      await load();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Delete failed', 'error');
     }
   };
 
@@ -921,6 +944,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           >
                             <Download className="h-3.5 w-3.5 text-zinc-400" />
                             <span>{t.exportSarif}</span>
+                          </button>
+                          <div className="my-1 border-t border-[#1E222D]" />
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteScan(scan, e)}
+                            className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-red-400 hover:bg-red-500/10"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>{lang === 'ru' ? 'Удалить аудит' : 'Delete audit'}</span>
                           </button>
                         </div>
                       ) : null}

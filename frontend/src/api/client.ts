@@ -209,6 +209,10 @@ export const api = {
     return res.data;
   },
 
+  async deleteScan(scanId: string): Promise<void> {
+    await request(`/api/v1/scans/${scanId}`, { method: 'DELETE' });
+  },
+
   async createScan(
     projectId: string,
     input: { commit_hash?: string; branch?: string; tools?: string[] },

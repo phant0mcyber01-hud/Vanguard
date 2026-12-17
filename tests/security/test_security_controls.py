@@ -24,6 +24,7 @@ def test_user_data_isolation_across_all_resources(client):
     assert client.delete(f"/api/v1/projects/{proj_a['id']}", headers=headers_b).status_code == 404
     assert client.post(f"/api/v1/projects/{proj_a['id']}/scans", headers=headers_b, json={}).status_code == 404
     assert client.get(f"/api/v1/scans/{scan_a['id']}", headers=headers_b).status_code == 404
+    assert client.delete(f"/api/v1/scans/{scan_a['id']}", headers=headers_b).status_code == 404
     assert client.get(f"/api/v1/scans/{scan_a['id']}/report?format=json", headers=headers_b).status_code == 404
     assert client.get(f"/api/v1/findings/{finding_id}", headers=headers_b).status_code == 404
     assert (

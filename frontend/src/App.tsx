@@ -170,6 +170,7 @@ function VanguardConsole() {
       return (
         <ScanDetailPage
           scanId={selectedScanId}
+          lang={lang}
           onBack={() => setSelectedScanId(null)}
         />
       );
@@ -209,7 +210,7 @@ function VanguardConsole() {
       case 'projects':
         return <ProjectsPage onSelectProject={(projectId) => setSelectedProjectId(projectId)} />;
       case 'scans':
-        return <ScansPage onSelectScan={(scanId) => setSelectedScanId(scanId)} />;
+        return <ScansPage lang={lang} onSelectScan={(scanId) => setSelectedScanId(scanId)} />;
       case 'findings':
         return <FindingsPage lang={lang} externalSearch={globalSearch} />;
       case 'reports':
