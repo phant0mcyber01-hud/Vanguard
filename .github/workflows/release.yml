@@ -20,12 +20,12 @@ jobs:
           - runner: windows-latest
             os_label: Windows x64 (.exe)
             artifact_name: vanguard-studio-windows
-          - runner: macos-latest
-            os_label: macOS arm64 + x64 (.dmg)
-            artifact_name: vanguard-studio-macos
           - runner: ubuntu-latest
             os_label: Linux x64 (.AppImage + .deb)
             artifact_name: vanguard-studio-linux
+          - runner: macos-latest
+            os_label: macOS arm64 + x64 (.dmg)
+            artifact_name: vanguard-studio-macos
 
     steps:
       - name: Checkout repository
@@ -76,20 +76,14 @@ jobs:
             desktop/dist/latest*.yml
           if-no-files-found: error
 
-  publish-release:
-    name: Publish GitHub Release
-    needs: build-desktop
-    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'failure')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download all platform artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-assets
-          merge-multiple: true
-
-      - name: Publish Release with Windows, macOS & Linux installers
+      - name: Attach installers to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: release-assets/*
           generate_release_notes: true
+          files: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/latest*.yml

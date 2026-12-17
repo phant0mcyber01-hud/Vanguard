@@ -1,7 +1,7 @@
 {
   "name": "vanguard-desktop",
   "productName": "Vanguard Studio",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "author": "Vanguard Security Team <security@vanguard.dev>",
   "homepage": "https://github.com/phant0mcyber01-hud/Vanguard",
   "description": "Cross-platform native desktop workbench for code and repository security auditing (Windows, macOS, Linux)",
@@ -18,9 +18,9 @@
   "scripts": {
     "start": "electron .",
     "dev": "VANGUARD_DEV_URL=http://127.0.0.1:5173 electron .",
-    "pack": "electron-builder --dir -c.electronDist=node_modules/electron/dist",
-    "dist": "electron-builder",
-    "dist:local": "electron-builder -c.electronDist=node_modules/electron/dist"
+    "pack": "electron-builder --dir --publish never -c.electronDist=node_modules/electron/dist",
+    "dist": "electron-builder --publish never",
+    "dist:local": "electron-builder --publish never -c.electronDist=node_modules/electron/dist"
   },
   "devDependencies": {
     "electron": "^33.2.1",
