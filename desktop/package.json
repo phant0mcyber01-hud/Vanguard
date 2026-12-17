@@ -19,6 +19,7 @@
     "appId": "security.vanguard.studio",
     "productName": "Vanguard Studio",
     "electronDist": "node_modules/electron/dist",
+    "afterPack": "./scripts/afterPack.cjs",
     "files": [
       "main.cjs",
       "preload.cjs",
@@ -50,6 +51,17 @@
         "nsis",
         "portable"
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Vanguard Studio"
     },
     "mac": {
       "icon": "assets/icon.png",

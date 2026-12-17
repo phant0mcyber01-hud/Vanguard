@@ -130,19 +130,56 @@ def test_full_api_lifecycle_and_reports(client):
     assert client.get(f"/api/v1/projects/{project_id}", headers=headers).status_code == 404
 
 
-def test_demo_workspace_login_and_latest_findings_deduplication(client):
+def test_serious_auth_demo_disabled_and_latest_findings_deduplication(client):
+    # 1. Demo login endpoint is disabled by default
     demo_res = client.post("/api/v1/auth/demo")
-    assert demo_res.status_code == 200
-    demo_token = demo_res.json()["data"]["access_token"]
-    headers = auth_headers(demo_token)
+    assert demo_res.status_code == 403
 
-    dash = client.get("/api/v1/dashboard/summary", headers=headers)
-    assert dash.status_code == 200
-    dash_data = dash.json()["data"]
-    assert dash_data["total_projects"] == 3
-    assert "deltas" in dash_data
+    # 2. Weak password without digits/symbols is rejected on registration
+    weak_reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": "weak@vanguard.dev", "password": "onlyletters", "full_name": "Weak"},
+    )
+    assert weak_reg.status_code == 422
 
-    # Global findings with latest_only=True matches active total_findings without historical duplicates
+    # 3. Real account registration + password change
+    token = register_and_login(client, "realuser@vanguard.dev", "StrongPass123!")
+    headers = auth_headers(token)
+
+    pw_change = client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={"current_password": "StrongPass123!", "new_password": "UpdatedStrong456!"},
+    )
+    assert pw_change.status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "realuser@vanguard.dev", "password": "UpdatedStrong456!"},
+        ).status_code
+        == 200
+    )
+
+    # 4. Multiple scans on the same project deduplicate cleanly in latest_only findings
+    proj = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"name": "payments-core", "repository_name": "org/payments-core"},
+    ).json()["data"]
+
+    for idx in range(2):
+        sc = client.post(
+            f"/api/v1/projects/{proj['id']}/scans",
+            headers=headers,
+            json={"commit_hash": f"commit0{idx}"},
+        ).json()["data"]
+        payload = sample_findings_payload()
+        payload["idempotency_key"] = f"dedup-{idx}"
+        client.post(f"/api/v1/scans/{sc['id']}/results", headers=headers, json=payload)
+
+    dash_data = client.get("/api/v1/dashboard/summary", headers=headers).json()["data"]
+    assert dash_data["total_projects"] == 1
+    assert dash_data["total_findings"] == 3
     latest_findings = client.get("/api/v1/findings", headers=headers)
     assert latest_findings.status_code == 200
     assert latest_findings.json()["meta"]["total"] == dash_data["total_findings"]

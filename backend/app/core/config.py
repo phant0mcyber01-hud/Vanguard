@@ -13,12 +13,12 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     APP_ENV: str = "development"
     DEBUG: bool = False
-    ALLOW_DEMO_LOGIN: bool = True
+    ALLOW_DEMO_LOGIN: bool = False
     ALLOW_LOCAL_WORKSPACE: bool = True
 
     SECRET_KEY: str = "vanguard-dev-secret-key-change-me-in-production-64chars-min"
     JWT_ALGORITHM: str = "HS256"
-    JWT_EXPIRE_MINUTES: int = 60
+    JWT_EXPIRE_MINUTES: int = 10080
     CLI_TOKEN_EXPIRE_DAYS: int = 30
     MAX_REQUEST_BODY_BYTES: int = 10 * 1024 * 1024  # 10 MB
 

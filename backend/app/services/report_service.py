@@ -194,67 +194,164 @@ def build_sarif_report(scan: Scan, findings: list[Finding]) -> dict[str, Any]:
 
 def build_html_report(scan: Scan, findings: list[Finding]) -> dict[str, Any]:
     severity_counts = {sev.value: 0 for sev in Severity}
+    by_file: dict[str, int] = {}
     for f in findings:
         severity_counts[f.severity.value] += 1
+        by_file[f.file_path] = by_file.get(f.file_path, 0) + 1
+
+    crit = severity_counts["CRITICAL"]
+    high = severity_counts["HIGH"]
+    med = severity_counts["MEDIUM"]
+    low = severity_counts["LOW"] + severity_counts["INFO"]
+    total = len(findings)
+
+    score = max(5, 100 - crit * 18 - high * 8 - med * 3 - low * 1) if total > 0 else 100
+    grade = "A" if score >= 90 else "B" if score >= 75 else "C" if score >= 55 else "D" if score >= 35 else "F"
+
+    if crit > 0:
+        verdict = (
+            f"Выявлен критический риск ({crit} крит., {high} выс.). "
+            "Необходимо устранить критические уязвимости и отозвать скомпрометированные ключи до релиза."
+        )
+    elif high > 0:
+        verdict = (
+            f"Выявлены проблемы высокого приоритета ({high} выс., {med} сред.). "
+            "Рекомендуется исправить их в текущем спринте."
+        )
+    elif total > 0:
+        verdict = "Критических и высоких угроз не обнаружено. Рекомендуется плановое устранение замечаний."
+    else:
+        verdict = "Уязвимостей в проверенных файлах не обнаружено."
+
+    denom = max(total, 1)
+    c_pct = round(crit / denom * 100, 1)
+    h_pct = round(high / denom * 100, 1)
+    m_pct = round(med / denom * 100, 1)
+    l_pct = round(low / denom * 100, 1)
+
+    top_files_html = "".join(
+        f"<div class='file-pill'><span class='mono'>{html.escape(fp)}</span><strong>{cnt}</strong></div>"
+        for fp, cnt in sorted(by_file.items(), key=lambda x: -x[1])[:8]
+    )
+
+    sev_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4, "UNKNOWN": 5}
+    sorted_findings = sorted(findings, key=lambda item: (sev_order.get(item.severity.value, 9), item.file_path))
+
+    sev_ru = {
+        "CRITICAL": "Критический",
+        "HIGH": "Высокий",
+        "MEDIUM": "Средний",
+        "LOW": "Низкий",
+        "INFO": "Инфо",
+        "UNKNOWN": "Неизвестно",
+    }
 
     rows_html = []
-    for f in findings:
+    for f in sorted_findings:
         loc = f"{html.escape(f.file_path)}:{f.line_start or 1}"
+        desc_clean = html.escape(f.description or "—").replace("\n", "<br/>")
+        rec_clean = html.escape(f.recommendation or "Проверьте участок кода и примените безопасную обработку.").replace(
+            "\n", "<br/>"
+        )
+        sev_label = sev_ru.get(f.severity.value, f.severity.value)
         rows_html.append(
             f"<tr>"
-            f"<td><span class='sev sev-{f.severity.value.lower()}'>{html.escape(f.severity.value)}</span></td>"
-            f"<td><strong>{html.escape(f.title)}</strong><div class='muted'>{html.escape(f.rule_id)}</div></td>"
+            f"<td><span class='sev sev-{f.severity.value.lower()}'>{html.escape(sev_label)}</span></td>"
+            f"<td><strong>{html.escape(f.title)}</strong>"
+            f"<div class='desc'>{desc_clean}</div>"
+            f"<div class='muted'>{html.escape(f.rule_id)}</div></td>"
             f"<td class='mono'>{loc}</td>"
-            f"<td class='mono'>{html.escape(f.tool)}</td>"
-            f"<td>{html.escape(f.recommendation or '—')}</td>"
+            f"<td class='fix'>{rec_clean}</td>"
             f"</tr>"
         )
 
     doc = f"""<!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
 <meta charset="utf-8" />
-<title>Vanguard Security Audit Report — {html.escape(scan.project.name)}</title>
+<title>VANGUARD SECURITY AUDIT — {html.escape(scan.project.name)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&subset=cyrillic,latin&display=swap" rel="stylesheet" />
 <style>
-  body {{ background:#090A0D; color:#F4F4F5; font-family:Inter,system-ui,sans-serif; margin:0; padding:40px; }}
-  .wrap {{ max-width:1120px; margin:0 auto; }}
-  .head {{ display:flex; justify-content:space-between; border-bottom:1px solid #222630; padding-bottom:20px; }}
-  .brand {{ color:#F05032; font-weight:800; letter-spacing:0.08em; font-size:20px; }}
-  .kpis {{ display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin:24px 0; }}
-  .kpi {{ background:#111318; border:1px solid #222630; border-radius:10px; padding:16px; }}
-  .kpi .num {{ font-size:26px; font-weight:700; margin-top:6px; }}
-  table {{ width:100%; border-collapse:collapse; background:#111318; border:1px solid #222630; border-radius:10px; overflow:hidden; font-size:13px; }}
-  th, td {{ padding:12px 14px; border-bottom:1px solid #1E222C; text-align:left; vertical-align:top; }}
-  th {{ background:#0D0F14; color:#9CA3AF; font-size:11px; text-transform:uppercase; }}
-  .mono {{ font-family:'JetBrains Mono',monospace; font-size:12px; color:#D4D4D8; }}
-  .muted {{ color:#71717A; font-family:monospace; font-size:11px; margin-top:3px; }}
-  .sev {{ padding:2px 8px; border-radius:99px; font-size:11px; font-weight:600; }}
+  :root {{
+    --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', Consolas, monospace;
+  }}
+  body {{ background:#090A0E; color:#F4F4F5; font-family:var(--font-sans); margin:0; padding:36px 24px; line-height:1.5; }}
+  .wrap {{ max-width:1140px; margin:0 auto; }}
+  .head {{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:16px; border-bottom:1px solid #1E222D; padding-bottom:20px; }}
+  .brand {{ color:#F05032; font-weight:700; letter-spacing:0.08em; font-size:13px; text-transform:uppercase; }}
+  h1 {{ margin:6px 0 4px; font-size:24px; font-weight:600; }}
+  h2 {{ font-size:14px; text-transform:uppercase; letter-spacing:0.05em; color:#D4D4D8; margin:26px 0 12px; }}
+  .verdict {{ background:#101218; border:1px solid #1E222D; border-left:3px solid #F05032; border-radius:10px; padding:16px 18px; margin-top:20px; display:flex; justify-content:space-between; align-items:center; gap:16px; }}
+  .grade {{ font-family:var(--font-mono); font-size:24px; font-weight:700; padding:8px 16px; border-radius:10px; background:#161922; border:1px solid #282D3B; white-space:nowrap; }}
+  .kpis {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin:18px 0; }}
+  .kpi {{ background:#101218; border:1px solid #1E222D; border-radius:10px; padding:14px 16px; }}
+  .kpi .num {{ font-family:var(--font-mono); font-size:26px; font-weight:600; margin-top:4px; }}
+  .bar {{ display:flex; height:10px; border-radius:99px; overflow:hidden; background:#171A24; margin:12px 0 6px; }}
+  .files-grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:8px; }}
+  .file-pill {{ display:flex; justify-content:space-between; align-items:center; background:#101218; border:1px solid #1E222D; border-radius:8px; padding:8px 12px; font-size:12px; }}
+  table {{ width:100%; border-collapse:collapse; background:#101218; border:1px solid #1E222D; border-radius:10px; overflow:hidden; font-size:13px; }}
+  th, td {{ padding:12px 14px; border-bottom:1px solid #191D27; text-align:left; vertical-align:top; }}
+  th {{ background:#0C0E13; color:#A1A1AA; font-size:11px; text-transform:uppercase; letter-spacing:0.04em; }}
+  .mono {{ font-family:var(--font-mono); font-size:12px; color:#D4D4D8; }}
+  .desc {{ color:#A1A1AA; font-size:12px; margin-top:4px; }}
+  .fix {{ color:#A7F3D0; font-size:12px; }}
+  .muted {{ color:#71717A; font-family:var(--font-mono); font-size:11px; margin-top:4px; }}
+  .sev {{ display:inline-block; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:600; white-space:nowrap; }}
   .sev-critical {{ background:rgba(239,68,68,.16); color:#F87171; }}
   .sev-high {{ background:rgba(249,115,22,.16); color:#FB923C; }}
   .sev-medium {{ background:rgba(234,179,8,.16); color:#FDE047; }}
-  .sev-low {{ background:rgba(59,130,246,.16); color:#60A5FA; }}
+  .sev-low, .sev-info {{ background:rgba(59,130,246,.16); color:#60A5FA; }}
+  @media print {{
+    body {{ background:#FFFFFF; color:#18181B; padding:12px; }}
+    .verdict, .kpi, .file-pill, table, th {{ background:#FAFAFA; color:#18181B; border-color:#E4E4E7; }}
+    .desc, .mono {{ color:#3F3F46; }}
+    .fix {{ color:#065F46; }}
+  }}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="head">
     <div>
-      <div class="brand">VANGUARD SECURITY AUDIT</div>
-      <h1 style="margin:6px 0 4px;font-size:22px">{html.escape(scan.project.name)} ({html.escape(scan.project.repository_name)})</h1>
-      <div class="mono">Scan {scan.id} · Status {scan.status.value} · Commit {html.escape(scan.commit_hash or 'local')}</div>
+      <div class="brand">VANGUARD SECURITY AUDIT · ОТЧЁТ ПО БЕЗОПАСНОСТИ</div>
+      <h1>{html.escape(scan.project.name)}</h1>
+      <div class="mono">Репозиторий: {html.escape(scan.project.repository_name)} · Ветка/коммит: {html.escape(scan.commit_hash or scan.branch or 'local')}</div>
     </div>
-    <div class="mono">{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</div>
+    <div class="mono">Дата отчёта: {datetime.now(timezone.utc).strftime('%d.%m.%Y %H:%M UTC')}<br/>ID проверки: {str(scan.id)[:8]}</div>
   </div>
+
+  <div class="verdict">
+    <div>
+      <strong style="font-size:15px">Итоговое заключение</strong>
+      <div style="color:#D4D4D8;font-size:13px;margin-top:4px">{html.escape(verdict)}</div>
+    </div>
+    <div class="grade">Оценка {grade} · {score}/100</div>
+  </div>
+
   <div class="kpis">
-    <div class="kpi"><div class="muted">TOTAL</div><div class="num">{len(findings)}</div></div>
-    <div class="kpi"><div class="muted">CRITICAL</div><div class="num" style="color:#F87171">{severity_counts['CRITICAL']}</div></div>
-    <div class="kpi"><div class="muted">HIGH</div><div class="num" style="color:#FB923C">{severity_counts['HIGH']}</div></div>
-    <div class="kpi"><div class="muted">MEDIUM</div><div class="num" style="color:#FDE047">{severity_counts['MEDIUM']}</div></div>
-    <div class="kpi"><div class="muted">LOW / INFO</div><div class="num" style="color:#60A5FA">{severity_counts['LOW'] + severity_counts['INFO']}</div></div>
+    <div class="kpi"><div class="muted">ВСЕГО ПРОБЛЕМ</div><div class="num">{total}</div></div>
+    <div class="kpi"><div class="muted">КРИТИЧЕСКИЕ</div><div class="num" style="color:#F87171">{crit}</div></div>
+    <div class="kpi"><div class="muted">ВЫСОКИЕ</div><div class="num" style="color:#FB923C">{high}</div></div>
+    <div class="kpi"><div class="muted">СРЕДНИЕ</div><div class="num" style="color:#FDE047">{med}</div></div>
+    <div class="kpi"><div class="muted">НИЗКИЕ</div><div class="num" style="color:#60A5FA">{low}</div></div>
   </div>
+
+  <div class="bar">
+    <div style="width:{c_pct}%;background:#EF4444"></div>
+    <div style="width:{h_pct}%;background:#F97316"></div>
+    <div style="width:{m_pct}%;background:#EAB308"></div>
+    <div style="width:{l_pct}%;background:#3B82F6"></div>
+  </div>
+
+  {f"<h2>Наиболее уязвимые файлы</h2><div class='files-grid'>{top_files_html}</div>" if top_files_html else ""}
+
+  <h2>Подробный список обнаруженных проблем и рекомендации</h2>
   <table>
-    <thead><tr><th>Severity</th><th>Finding</th><th>Location</th><th>Engine</th><th>Remediation</th></tr></thead>
-    <tbody>{''.join(rows_html) or '<tr><td colspan="5">No security findings detected.</td></tr>'}</tbody>
+    <thead><tr><th>Уровень риска</th><th>Описание проблемы</th><th>Файл и строка</th><th>Как исправить</th></tr></thead>
+    <tbody>{''.join(rows_html) or '<tr><td colspan="4">Уязвимостей не обнаружено.</td></tr>'}</tbody>
   </table>
 </div>
 </body>

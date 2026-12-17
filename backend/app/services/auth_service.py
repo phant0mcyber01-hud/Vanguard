@@ -69,6 +69,13 @@ def authenticate_user(db: Session, email: str, password: str) -> User:
     return user
 
 
+def change_user_password(db: Session, user: User, current_password: str, new_password: str) -> None:
+    if not verify_password(current_password, user.password_hash):
+        raise UnauthorizedError("Current password is incorrect", code="INVALID_CREDENTIALS")
+    user.password_hash = hash_password(new_password)
+    db.commit()
+
+
 def create_web_session(user: User) -> tuple[str, datetime]:
     token, _jti, expires_at = create_access_token(user.id, user.email)
     return token, expires_at

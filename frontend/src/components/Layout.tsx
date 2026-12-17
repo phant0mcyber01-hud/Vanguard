@@ -1,16 +1,12 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
   BarChart3,
   Code2,
   Command,
-  Cpu,
+  FolderCode,
   FolderGit2,
-  GitBranch,
-  HardDrive,
   LayoutDashboard,
-  Lock,
   LogOut,
   Menu,
   Minus,
@@ -81,36 +77,48 @@ export const Layout: React.FC<LayoutProps> = ({
     .map((p) => p[0]?.toUpperCase() || '')
     .join('');
 
-  const workbenchItems: {
+  const sectionLabels: Record<NavSection, string> =
+    lang === 'ru'
+      ? {
+          dashboard: 'Обзор и аналитика',
+          workspace: 'Редактор и сканер',
+          sandbox: 'Проверка фрагмента кода',
+          findings: 'Уязвимости',
+          projects: 'Проекты и репозитории',
+          scans: 'История проверок',
+          reports: 'Отчёты',
+          settings: 'Настройки',
+        }
+      : {
+          dashboard: 'Overview & Analytics',
+          workspace: 'Code Explorer & Scanner',
+          sandbox: 'Snippet Auditor',
+          findings: 'Vulnerabilities',
+          projects: 'Projects & Repositories',
+          scans: 'Scan History',
+          reports: 'Reports',
+          settings: 'Settings',
+        };
+
+  const editorItems: {
     id: NavSection;
     label: string;
-    badge?: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
-    {
-      id: 'workspace',
-      label: lang === 'ru' ? 'IDE Сканер диска' : 'Workspace IDE',
-      badge: 'NEW',
-      icon: HardDrive,
-    },
-    {
-      id: 'sandbox',
-      label: lang === 'ru' ? 'Live Песочница' : 'Code Sandbox',
-      badge: 'AST',
-      icon: Code2,
-    },
+    { id: 'dashboard', label: sectionLabels.dashboard, icon: LayoutDashboard },
+    { id: 'workspace', label: sectionLabels.workspace, icon: FolderCode },
+    { id: 'sandbox', label: sectionLabels.sandbox, icon: Code2 },
   ];
 
-  const opsItems: {
+  const auditItems: {
     id: NavSection;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'findings', label: t.nav.findings, icon: ShieldAlert },
-    { id: 'projects', label: t.nav.projects, icon: FolderGit2 },
-    { id: 'scans', label: t.nav.scans, icon: Radar },
-    { id: 'reports', label: t.nav.reports, icon: BarChart3 },
+    { id: 'findings', label: sectionLabels.findings, icon: ShieldAlert },
+    { id: 'projects', label: sectionLabels.projects, icon: FolderGit2 },
+    { id: 'scans', label: sectionLabels.scans, icon: Radar },
+    { id: 'reports', label: sectionLabels.reports, icon: BarChart3 },
   ];
 
   const renderSidebarContent = (closeMobile = false) => {
@@ -119,7 +127,6 @@ export const Layout: React.FC<LayoutProps> = ({
     const renderBtn = (item: {
       id: NavSection;
       label: string;
-      badge?: string;
       icon: React.ComponentType<{ className?: string }>;
     }) => {
       const Icon = item.icon;
@@ -133,136 +140,137 @@ export const Layout: React.FC<LayoutProps> = ({
             if (closeMobile) setMobileOpen(false);
           }}
           title={item.label}
-          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium transition ${
+          className={`relative flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition ${
             active
-              ? 'bg-[#F05032] text-white shadow-[0_2px_12px_rgba(240,80,50,0.35)]'
-              : 'text-zinc-400 hover:bg-[#151821] hover:text-zinc-100'
+              ? 'bg-[#181C26] text-white'
+              : 'text-zinc-400 hover:bg-[#13161E] hover:text-zinc-100'
           } ${isRail ? 'justify-center px-0' : ''}`}
         >
-          <span className="flex min-w-0 items-center gap-2.5">
-            <Icon className="h-4 w-4 shrink-0" />
-            {!isRail ? <span className="truncate">{item.label}</span> : null}
-          </span>
-          {!isRail && item.badge ? (
+          {active ? (
             <span
-              className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
-                active
-                  ? 'bg-black/25 text-white'
-                  : 'border border-[#F05032]/35 bg-[#F05032]/12 text-[#FF8A73]'
-              }`}
-            >
-              {item.badge}
-            </span>
+              className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r bg-[#F05032]"
+              aria-hidden="true"
+            />
           ) : null}
+          <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#F05032]' : ''}`} />
+          {!isRail ? <span className="truncate">{item.label}</span> : null}
         </button>
       );
     };
 
     return (
-      <div className="flex h-full flex-col select-none">
-        {/* Workspace Switcher Row inside Sidebar */}
-        <div className="flex h-12 items-center justify-between border-b border-[#1D212B] px-3.5">
-          <button
-            type="button"
-            onClick={() => {
-              onNavigate('dashboard');
-              if (closeMobile) setMobileOpen(false);
-            }}
-            className="flex items-center gap-2 focus-visible:outline-none"
-            aria-label="Vanguard Home"
+      <div className="flex h-full flex-col justify-between select-none">
+        <div>
+          {/* Brand Header */}
+          <div
+            className={`flex items-center border-b border-[#1D212B] px-3 py-2.5 ${
+              isRail ? 'justify-center' : 'justify-between'
+            }`}
           >
             {isRail ? (
-              <VanguardLogo className="h-6 w-6" variant="dark" iconOnly />
+              <VanguardLogo className="h-5 w-5" variant="dark" iconOnly />
             ) : (
-              <VanguardLogo className="h-6 w-auto" variant="dark" />
+              <VanguardLogo className="h-5 w-auto" variant="dark" />
             )}
-          </button>
 
-          {closeMobile ? (
-            <button
-              type="button"
-              onClick={() => setMobileOpen(false)}
-              aria-label="Close navigation"
-              className="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setCollapsed((c) => !c)}
-              aria-label={isRail ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="hidden rounded-md border border-[#1D212B] bg-[#0A0B0E] p-1 text-zinc-400 transition hover:text-zinc-100 lg:inline-flex"
-            >
-              {isRail ? (
-                <PanelLeftOpen className="h-3.5 w-3.5" />
-              ) : (
+            {!closeMobile ? (
+              <button
+                type="button"
+                onClick={() => setCollapsed((c) => !c)}
+                aria-label={isRail ? 'Expand sidebar' : 'Collapse sidebar'}
+                className={`rounded p-1 text-zinc-500 transition hover:bg-[#161922] hover:text-zinc-200 ${
+                  isRail ? 'hidden' : ''
+                }`}
+              >
                 <PanelLeftClose className="h-3.5 w-3.5" />
-              )}
+              </button>
+            ) : null}
+          </div>
+
+          {isRail && !closeMobile ? (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => setCollapsed(false)}
+                aria-label="Expand sidebar"
+                className="rounded p-1.5 text-zinc-500 hover:bg-[#161922] hover:text-zinc-200"
+              >
+                <PanelLeftOpen className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : null}
+
+          {/* Primary New Audit CTA */}
+          <div className="px-2.5 pt-3 pb-1">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenNewScan();
+                if (closeMobile) setMobileOpen(false);
+              }}
+              title={lang === 'ru' ? 'Новый аудит' : 'New Audit'}
+              className={`flex w-full items-center justify-center gap-2 rounded-lg bg-[#F05032] px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-[#F05032]/20 transition hover:bg-[#DC4225] ${
+                isRail ? 'px-0' : ''
+              }`}
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+              {!isRail ? (
+                <span>{lang === 'ru' ? 'Новый аудит' : 'New Audit'}</span>
+              ) : null}
             </button>
-          )}
+          </div>
         </div>
 
-        {/* Quick Action Button (Linear "+ New issue" style) */}
-        <div className="px-2.5 pt-3 pb-1">
-          <button
-            type="button"
-            onClick={() => {
-              onOpenNewScan();
-              if (closeMobile) setMobileOpen(false);
-            }}
-            title={t.nav.newScan}
-            className={`flex w-full items-center justify-center gap-2 rounded-lg border border-[#282D3B] bg-[#141720] px-2.5 py-1.5 text-xs font-medium text-zinc-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition hover:border-[#F05032]/50 hover:bg-[#181C27] hover:text-white`}
-          >
-            <Plus className="h-3.5 w-3.5 text-[#F05032]" />
-            {!isRail ? <span>{t.nav.newScan}</span> : null}
-          </button>
-        </div>
-
-        <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3" aria-label="Primary">
+        <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-3" aria-label="Primary">
           <div className="space-y-0.5">
             {!isRail ? (
-              <p className="px-2.5 pb-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                Workbench
+              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                {lang === 'ru' ? 'Рабочая среда' : 'Workspace'}
               </p>
             ) : null}
-            {workbenchItems.map(renderBtn)}
+            {editorItems.map(renderBtn)}
           </div>
 
           <div className="space-y-0.5">
             {!isRail ? (
-              <p className="px-2.5 pb-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                SecOps
+              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                {lang === 'ru' ? 'Аудит и отчёты' : 'Results & Reports'}
               </p>
             ) : null}
-            {opsItems.map(renderBtn)}
+            {auditItems.map(renderBtn)}
           </div>
         </nav>
 
-        {/* Bottom Operator & Settings Dock */}
-        <div className="border-t border-[#1D212B] p-2.5 space-y-0.5">
+        {/* Bottom Dock */}
+        <div className="border-t border-[#1D212B] p-2 space-y-0.5">
           <button
             type="button"
             onClick={() => {
               onNavigate('settings');
               if (closeMobile) setMobileOpen(false);
             }}
-            title={t.nav.settings}
-            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition ${
+            title={sectionLabels.settings}
+            className={`relative flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition ${
               activeSection === 'settings'
-                ? 'bg-[#171A24] text-white border border-[#282D3A]'
-                : 'text-zinc-400 hover:bg-[#151821] hover:text-zinc-100'
+                ? 'bg-[#181C26] text-white'
+                : 'text-zinc-400 hover:bg-[#13161E] hover:text-zinc-100'
             } ${isRail ? 'justify-center px-0' : ''}`}
           >
+            {activeSection === 'settings' ? (
+              <span
+                className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r bg-[#F05032]"
+                aria-hidden="true"
+              />
+            ) : null}
             <Settings className="h-4 w-4 shrink-0" />
-            {!isRail ? <span>{t.nav.settings}</span> : null}
+            {!isRail ? <span>{sectionLabels.settings}</span> : null}
           </button>
 
           <button
             type="button"
             onClick={onLogout}
             title={t.nav.signOut}
-            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-zinc-400 transition hover:bg-red-500/10 hover:text-red-400 ${
+            className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-zinc-400 transition hover:bg-red-500/10 hover:text-red-400 ${
               isRail ? 'justify-center px-0' : ''
             }`}
           >
@@ -275,55 +283,37 @@ export const Layout: React.FC<LayoutProps> = ({
   };
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#08090C] text-[#F4F4F5]">
-      {/* TOP NATIVE DESKTOP WINDOW TITLEBAR (Linear / Cursor Desktop Chrome) */}
-      <header className="app-drag flex h-10 shrink-0 items-center justify-between border-b border-[#1D212B] bg-[#0B0D12] px-3 select-none">
-        {/* Left: Window Dots / Mobile Menu + Back/Forward + Workspace Tag */}
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#090A0E] text-[#F4F4F5]">
+      {/* VS Code Style Top Titlebar */}
+      <header className="app-drag flex h-10 shrink-0 items-center justify-between border-b border-[#1D212B] bg-[#0C0E13] px-3 select-none">
         <div className="app-no-drag flex items-center gap-2">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
             aria-label="Open navigation menu"
-            className="rounded-md border border-[#1D212B] bg-[#11131A] p-1 text-zinc-300 lg:hidden"
+            className="rounded-md border border-[#1D212B] bg-[#12151D] p-1 text-zinc-300 lg:hidden"
           >
             <Menu className="h-3.5 w-3.5" />
           </button>
 
-          {!isElectron ? (
-            <div className="hidden items-center gap-1.5 pr-1 sm:flex" aria-hidden="true">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#F05032]/80" />
-              <span className="h-2.5 w-2.5 rounded-full bg-zinc-700" />
-              <span className="h-2.5 w-2.5 rounded-full bg-zinc-700" />
-            </div>
-          ) : null}
+          <button
+            type="button"
+            disabled={!canGoBack}
+            onClick={onGoBack}
+            aria-label={lang === 'ru' ? 'Назад' : 'Back'}
+            className="hidden rounded p-1 text-zinc-400 transition hover:bg-[#171A23] hover:text-zinc-100 disabled:opacity-30 sm:inline-flex"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+          </button>
 
-          <div className="hidden items-center gap-0.5 sm:flex">
-            <button
-              type="button"
-              disabled={!canGoBack}
-              onClick={onGoBack}
-              aria-label="Navigate back"
-              className="rounded p-1 text-zinc-400 transition hover:bg-[#171A23] hover:text-zinc-100 disabled:opacity-30"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled
-              aria-label="Navigate forward"
-              className="rounded p-1 text-zinc-600 opacity-30"
-            >
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          <span className="hidden font-mono text-[11px] text-zinc-400 md:inline-block">
-            vanguard://studio/<span className="text-zinc-200">{activeSection}</span>
+          <span className="hidden text-xs font-medium text-zinc-400 md:inline-block">
+            Vanguard Studio <span className="mx-1 text-zinc-600">/</span>{' '}
+            <span className="text-zinc-200">{sectionLabels[activeSection]}</span>
           </span>
         </div>
 
-        {/* Center: Spotlight Search & Command Trigger */}
-        <div className="app-no-drag mx-2 flex max-w-md flex-1 items-center gap-1.5">
+        {/* Center Command / Quick Search Bar (VS Code Command Center style) */}
+        <div className="app-no-drag mx-2 flex max-w-md flex-1 items-center">
           <div className="relative flex-1">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
@@ -340,13 +330,13 @@ export const Layout: React.FC<LayoutProps> = ({
               }}
               placeholder={t.searchPlaceholder}
               aria-label={t.searchPlaceholder}
-              className="h-7 w-full rounded-md border border-[#1D212B] bg-[#07080B] pl-8 pr-14 py-0 text-xs text-zinc-200 placeholder:text-zinc-500"
+              className="h-7 w-full rounded-md border border-[#1E222D] bg-[#08090C] pl-8 pr-16 py-0 text-xs text-zinc-200 placeholder:text-zinc-500"
             />
             <button
               type="button"
               onClick={onOpenCommandPalette}
               aria-label="Open command palette"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-0.5 rounded border border-[#242936] bg-[#12151D] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 hover:text-white"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-0.5 rounded border border-[#242936] bg-[#13161F] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 hover:text-white"
             >
               <Command className="h-2.5 w-2.5" />
               <span>K</span>
@@ -354,19 +344,14 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         </div>
 
-        {/* Right: Engine Badge + RU/EN + User + Native Electron Window Buttons */}
+        {/* Right Controls: Language + Profile + Native Window Controls */}
         <div className="app-no-drag flex items-center gap-2">
-          <span className="hidden items-center gap-1.5 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-400 xl:inline-flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            POLYGLOT ENGINE
-          </span>
-
-          <div className="inline-flex rounded-md border border-[#1D212B] bg-[#11131A] p-0.5 font-mono text-[10px] font-semibold">
+          <div className="inline-flex rounded-md border border-[#1E222D] bg-[#11131A] p-0.5 font-mono text-[10px] font-semibold">
             <button
               type="button"
               onClick={() => onLangChange('ru')}
               className={`rounded px-1.5 py-0.5 transition ${
-                lang === 'ru' ? 'bg-[#1C202B] text-white' : 'text-zinc-500 hover:text-zinc-200'
+                lang === 'ru' ? 'bg-[#1D2230] text-white' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
               RU
@@ -375,24 +360,26 @@ export const Layout: React.FC<LayoutProps> = ({
               type="button"
               onClick={() => onLangChange('en')}
               className={`rounded px-1.5 py-0.5 transition ${
-                lang === 'en' ? 'bg-[#1C202B] text-white' : 'text-zinc-500 hover:text-zinc-200'
+                lang === 'en' ? 'bg-[#1D2230] text-white' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
               EN
             </button>
           </div>
 
-          <div
-            className="flex items-center gap-1.5 rounded-md border border-[#1D212B] bg-[#11131A] px-2 py-0.5"
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            className="flex items-center gap-1.5 rounded-md border border-[#1E222D] bg-[#11131A] px-2 py-0.5 transition hover:border-zinc-600"
             title={user.email}
           >
-            <span className="flex h-4 w-4 items-center justify-center rounded bg-[#F05032] text-[9px] font-bold text-white">
+            <span className="flex h-4 w-4 items-center justify-center rounded bg-[#F05032] font-mono text-[9px] font-bold text-white">
               {initials || 'VG'}
             </span>
-            <span className="hidden max-w-[120px] truncate text-[11px] font-medium text-zinc-300 sm:inline-block">
+            <span className="hidden max-w-[120px] truncate text-[11px] font-medium text-zinc-200 sm:inline-block">
               {user.full_name || user.email.split('@')[0]}
             </span>
-          </div>
+          </button>
 
           {isElectron ? (
             <div className="ml-1 flex items-center border-l border-[#1D212B] pl-1">
@@ -425,7 +412,7 @@ export const Layout: React.FC<LayoutProps> = ({
         </div>
       </header>
 
-      {/* MIDDLE WORKBENCH BODY: Sidebar + Scrollable Viewport */}
+      {/* Main Body */}
       <div className="vg-ambient-shell flex min-h-0 flex-1">
         <aside
           className={`hidden shrink-0 border-r border-[#1D212B] bg-[#0C0E13] transition-[width] duration-200 lg:block ${
@@ -447,31 +434,43 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         ) : null}
 
-        <main className="min-w-0 flex-1 overflow-y-auto px-4 py-5 lg:px-7">
-          <div className="mx-auto max-w-[1420px]">{children}</div>
+        <main className="min-w-0 flex-1 overflow-y-auto px-4 py-4 lg:px-6">
+          <div className="mx-auto max-w-[1440px]">{children}</div>
         </main>
       </div>
 
-      {/* BOTTOM DESKTOP IDE TELEMETRY STATUS BAR */}
-      <footer className="flex h-6 shrink-0 items-center justify-between border-t border-[#1D212B] bg-[#0B0D12] px-3 font-mono text-[10.5px] text-zinc-400 select-none">
-        <div className="flex items-center gap-3 overflow-hidden">
-          <span className="inline-flex items-center gap-1 text-[#FF8A73]">
-            <Lock className="h-3 w-3 text-[#F05032]" />
-            <span>Zero-Source-Upload</span>
-          </span>
-          <span className="hidden items-center gap-1 text-zinc-500 sm:inline-flex">
-            <GitBranch className="h-3 w-3" />
-            <span>shell=False</span>
-          </span>
-          <span className="hidden items-center gap-1 text-zinc-400 md:inline-flex">
-            <Cpu className="h-3 w-3 text-emerald-400" />
-            <span>Engines: Python AST · SCA/CVE · IaC · Entropy · Rust Core v2.0</span>
-          </span>
+      {/* VS Code Bottom Status Bar (Clean, Actionable, Zero Tech-Stack Boasting) */}
+      <footer className="flex h-6 shrink-0 items-center justify-between border-t border-[#1D212B] bg-[#0C0E13] pr-3 font-mono text-[11px] text-zinc-400 select-none">
+        <div className="flex h-full items-center gap-3">
+          <button
+            type="button"
+            onClick={onOpenNewScan}
+            className="flex h-full items-center gap-1.5 bg-[#F05032] px-2.5 font-sans text-[11px] font-semibold text-white transition hover:bg-[#DC4225]"
+          >
+            <Plus className="h-3 w-3" />
+            <span>{lang === 'ru' ? 'Проверить проект' : 'Audit Project'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('workspace')}
+            className="hidden items-center gap-1.5 text-zinc-400 hover:text-zinc-100 sm:inline-flex"
+          >
+            <FolderCode className="h-3 w-3 text-[#F05032]" />
+            <span>{sectionLabels[activeSection]}</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-3 tabular-nums">
-          <span className="hidden sm:inline">SARIF 2.1.0 / HTML / JSON</span>
-          <span className="text-emerald-400">● READY</span>
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="hidden text-zinc-500 hover:text-zinc-200 sm:inline"
+          >
+            Ctrl+K
+          </button>
+          <span className="hidden text-zinc-500 md:inline">UTF-8</span>
+          <span className="text-zinc-300">{user.full_name || user.email}</span>
         </div>
       </footer>
     </div>

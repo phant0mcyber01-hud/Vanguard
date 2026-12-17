@@ -123,3 +123,40 @@ def test_apply_workspace_patch_to_disk_and_guards(client, tmp_path):
     data = patched.json()["data"]
     assert data["lines"][3] == "    return subprocess.run(cmd.split(), shell=False)"
     assert not any(f["rule_id"] == "python-ast-subprocess-shell" for f in data["findings"])
+
+
+def test_git_repository_url_validation_and_ssrf_protection(client):
+    from app.api.v1.workspace import _normalize_git_target
+
+    clone_url, display, short, slug, branch = _normalize_git_target(
+        "phant0mcyber01-hud/Vanguard", None
+    )
+    assert clone_url == "https://github.com/phant0mcyber01-hud/Vanguard.git"
+    assert display == "github.com/phant0mcyber01-hud/Vanguard"
+    assert short == "Vanguard"
+    assert branch is None
+
+    _, display_gl, _, _, extracted_branch = _normalize_git_target(
+        "https://gitlab.com/acme/sec-api/tree/develop", None
+    )
+    assert display_gl == "gitlab.com/acme/sec-api"
+    assert extracted_branch == "develop"
+
+    token = register_and_login(client, "gitsec@vanguard.dev", "GitSecStrong123!")
+    headers = auth_headers(token)
+
+    for unsafe_url in [
+        "file:///etc/passwd",
+        "ssh://git@github.com/org/repo.git",
+        "https://127.0.0.1/org/repo.git",
+        "https://localhost/org/repo.git",
+        "https://192.168.1.10/org/repo.git",
+        "--upload-pack=evil",
+        "https://user:secret@github.com/org/repo.git",
+    ]:
+        res = client.post(
+            "/api/v1/workspace/scan-git",
+            headers=headers,
+            json={"repo_url": unsafe_url},
+        )
+        assert res.status_code == 400

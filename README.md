@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/vanguard-hero.svg" alt="VANGUARD STUDIO — Polyglot Desktop & Cloud DevSecOps Workbench" width="100%" />
+<img src="docs/assets/vanguard-hero.svg" alt="VANGUARD STUDIO — Application Security & Repository Audit Workbench" width="100%" />
 
 <br />
 
@@ -9,11 +9,10 @@
 [![Electron Desktop](https://img.shields.io/badge/Desktop-Electron_Studio-47848F?logo=electron&logoColor=white)](desktop/)
 [![Python 3.12 + AST](https://img.shields.io/badge/Python_3.12-AST_&_FastAPI-3776AB?logo=python&logoColor=white)](backend/)
 [![React + TypeScript](https://img.shields.io/badge/Workbench-React_&_TS-3178C6?logo=typescript&logoColor=white)](frontend/)
-[![SARIF 2.1.0](https://img.shields.io/badge/Export-SARIF_2.1.0_&_HTML-10B981)](docs/API.md)
+[![SARIF 2.1.0](https://img.shields.io/badge/Export-HTML_·_SARIF_2.1.0_·_JSON-10B981)](docs/API.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-zinc.svg)](LICENSE)
 
-**Безопасность вашего кода. Полиглот-десктоп и DevSecOps IDE нового поколения.**  
-*Native Desktop Security Workbench + High-Speed Rust Parallel Core + Python Semantic AST/CVE/IaC/Entropy Engine + Semgrep / Trivy / Gitleaks Orchestration.*
+**Десктопная и серверная среда аудита безопасности исходного кода, локальных проектов и GitHub / Git-репозиториев.**
 
 [**Архитектура**](docs/ARCHITECTURE.md) · [**REST API v1**](docs/API.md) · [**CLI & Scanner Engine**](docs/CLI.md) · [**Модель безопасности**](docs/SECURITY.md)
 
@@ -21,105 +20,97 @@
 
 ---
 
-## Что такое Vanguard Studio v2.0
+## О проекте
 
-**Vanguard Studio** — это гибридная десктопная и серверная платформа безопасности кода (**Application Security Workbench**), созданная на связке **Rust + Python + TypeScript/Electron**:
+**Vanguard Studio** — платформа автоматизированного анализа безопасности программных проектов (**Application Security Workbench**), выполненная в эстетике редактора **VS Code**.
 
-1. **Нативное десктоп-приложение (`desktop/` — Electron Studio):** безрамочное окно с системными диалогами выбора локальных папок, встроенным супервизором локального движка, командной палитрой `Ctrl+K` и нижней телеметрической панелью IDE.
-2. **Многопоточное ядро на Rust (`scanner-core/` — `vanguard-core`):** параллельный обход репозиториев на `rayon` + `ignore` (учёт `.gitignore`), DFA-регулярные выражения, расчёт информационной энтропии Шеннона $H(X)$ и локальное редактирование секретов.
-3. **Встроенный глубокий анализатор AST / CVE / IaC (`backend/app/services/deep_analyzer.py`):** работает **из коробки без внешних зависимостей** — разбирает синтаксическое дерево Python (`ast.NodeVisitor`), проверяет JS/TS/Go/C/C++, сверяет зависимости (`requirements.txt`, `package.json`) с базой CVE, проверяет `Dockerfile`/K8s манифесты и редактирует секреты прямо внутри превью кода. При наличии `semgrep`, `trivy`, `gitleaks` — оркестрирует их параллельно с изоляцией отказов (`PARTIAL`).
-4. **IDE Инспектор кода и Live Песочница с авто-патчами:** просмотр реальных файлов проекта с построчной подсветкой `CWE-*`, встроенными дифф-патчами исправления и интерактивной песочницей кода с применением патча в 1 клик.
-
----
-
-## Галерея Vanguard Studio v2.0
-
-### 1. IDE Сканер локального диска и построчный инспектор уязвимостей + патчей
-<img src="docs/assets/preview-workspace-ide.png" alt="Vanguard Desktop Workspace IDE & Inline Code Vulnerability Inspector" width="100%" />
-
-### 2. Центр безопасности (Radial Posture Index & Сводная телеметрия)
-<img src="docs/assets/preview-dashboard.png" alt="Vanguard Studio Command Center" width="100%" />
-
-### 3. Live Песочница полиглот-анализа (AST · CVE · Авто-патчи) и Linear-поток триажа
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/assets/preview-sandbox.png" alt="Real-time Polyglot Security Sandbox with 1-click Auto-Patch" width="100%" />
-    </td>
-    <td width="50%">
-      <img src="docs/assets/preview-findings.png" alt="Linear-style Segmented Findings Stream" width="100%" />
-    </td>
-  </tr>
-</table>
-
-### 4. Векторная бренд-сборка и симулятор Zero-Source-Upload конвейера
-<img src="docs/assets/preview-landing.png" alt="Vanguard Animated Vector Blueprint Landing" width="100%" />
+Пользовательский интерфейс намеренно очищен от лишнего технического шума, демо-заглушек и внутренних деталей движка, чтобы разработчик или инженер по безопасности сразу понимал рабочий процесс:
+1. **Выбор цели аудита** — любая локальная папка на диске или удалённый репозиторий **GitHub / GitLab / Bitbucket / Codeberg** по HTTPS-ссылке (включая приватные репозитории по одноразовому токену доступа).
+2. **Инспекция кода в стиле VS Code** — дерево файлов, вкладки открытых файлов, хлебные крошки, нижняя сводная панель проблем, построчная подсветка уязвимостей `CWE-*` и запись готового исправления в файл в один клик.
+3. **Аналитика и понятные отчёты** — графики динамики проверок, диаграмма структуры рисков, статус устранения проблем, пошаговый план исправлений по приоритетам и выгрузка в печатный **HTML**, **SARIF 2.1.0** и **JSON**.
 
 ---
 
-## Полиглот-архитектура
+## Внутренняя архитектура и технологический стек
+
+Вся техническая начинка, конвейеры нормализации и механизмы защиты сосредоточены внутри модульной архитектуры проекта:
 
 <div align="center">
   <img src="docs/assets/vanguard-architecture.svg" alt="Vanguard System Architecture" width="100%" />
 </div>
 
-| Слой | Язык / Стек | Роль в системе |
+| Модуль | Стек и языки | Назначение |
 |---|---|---|
-| **`scanner-core/`** | **Rust 2021** (`rayon`, `ignore`, `regex`, `sha2`) | Сверхбыстрый многопоточный обход файлов, DFA-правила SAST/IaC и расчёт энтропии Шеннона |
-| **`desktop/`** | **Electron + Node IPC** (`main.cjs`, `preload.cjs`) | Нативное безрамочное десктоп-окно, OS-диалоги выбора папок/сохранения отчётов, автозапуск демона |
-| **`backend/`** | **Python 3.12 + FastAPI + SQLAlchemy 2 + Alembic** | Семантический `ast.NodeVisitor`, база CVE/IaC, PostgreSQL/SQLite, JWT + Scoped CLI токены, SARIF/HTML/JSON |
-| **`cli/`** | **Python Typer + Rich** (`vanguard` / `repoguard`) | Изолированный запуск `vanguard-core`, `semgrep`, `trivy`, `gitleaks` (`shell=False`) для терминала и CI/CD |
-| **`frontend/`** | **React 18 + TypeScript 5 + Vite + Tailwind** | Десктопный IDE Workbench (`RU / EN`), инспектор кода с патчами, Live-песочница и триаж находок |
+| **`desktop/`** | **Electron 33 + Node IPC + ResEdit** | Нативное безрамочное окно Windows/macOS/Linux, системный трей, диалоги проводника ОС, автозапуск локального сервиса, вшитая многослойная PE-иконка `.ico` и сборка NSIS/Portable `.exe` |
+| **`scanner-core/`** | **Rust 2021** (`rayon`, `ignore`, `regex`, `sha2`) | Многопоточный обход дерева исходников с учётом `.gitignore`, скомпилированные DFA-правила SAST/IaC и детектор энтропии Шеннона $H(X)$ |
+| **`backend/`** | **Python 3.12 + FastAPI + SQLAlchemy 2.0 + Alembic** | Семантический анализатор `ast.NodeVisitor`, проверка CVE зависимостей (`requirements.txt`, `package.json`), аудит `Dockerfile`/IaC, безопасное клонирование Git-репозиториев, REST API v1, JWT + Scoped CLI-токены |
+| **`cli/`** | **Python Typer + Rich** (`vanguard` / `repoguard`) | Консольный клиент и оркестратор адаптеров **Semgrep** (SAST), **Trivy** (SCA & Misconfig) и **Gitleaks** (Secrets) с изоляцией сбоев (`COMPLETED` / `PARTIAL` / `FAILED`) |
+| **`frontend/`** | **React 18 + TypeScript 5 + Vite 6 + Tailwind CSS** | Интерфейс в стиле VS Code, шрифтовая система `IBM Plex Sans` + `JetBrains Mono` (с поддержкой кириллицы), code-splitting (`React.lazy`) и векторные SVG-графики без тяжёлых сторонних библиотек |
+
+### Ключевые механизмы безопасности
+
+- **Локальное маскирование секретов (Zero Raw Secret Persistence):** найденные ключи AWS, GitHub, приватные ключи, JWT и пароли БД редактируются (`[REDACTED_*]`) до сохранения в БД, логирования, отображения в редакторе кода и расчёта хеша находки.
+- **Детерминированный SHA-256 Fingerprint без секретов:** рассчитывается по нормализованным метаданным (`tool | rule_id | file_path | line_start`), что позволяет точно сравнивать коммиты (`Diff`: новые, исправленные, сохраняющиеся проблемы).
+- **Безопасный запуск процессов и клонирование Git (`shell=False`):** все внешние инструменты и `git clone --depth 1` вызываются строго списком аргументов без shell-интерпретации; при клонировании внешних репозиториев принудительно отключаются Git-хуки (`core.hooksPath`), симлинки (`core.symlinks=false`), локальный `file://` протокол и блокируются приватные/локальные IP-адреса (защита от SSRF и RCE).
+- **Строгая изоляция пользователей и парольная политика:** пароли хешируются с помощью `bcrypt`, поддерживается отзыв сессий (`RevokedToken`), проверка сложности паролей, смена пароля и отдельные SHA-256 токены для CLI (`vg_cli_...`) с ограниченными `scopes`.
 
 ---
 
-## Запуск приложения
+## Сборка и запуск
 
-### Вариант А — Нативное Десктоп-приложение (Windows / macOS / Linux)
+### 1. Запуск или сборка нативного Windows Desktop (`.exe`)
 
-На Windows достаточно запустить [`start-desktop.bat`](start-desktop.bat) или выполнить:
+Быстрый запуск в режиме рабочего стола:
+```bat
+start-desktop.bat
+```
 
+Полная сборка установщика **`Vanguard Studio Setup 2.0.0.exe`** (NSIS) и **`Vanguard Studio 2.0.0.exe`** (Portable):
 ```bash
-# 1. Подготовка Python-ядра (один раз)
+# 1. Python-окружение
 python -m venv .venv
-.venv\Scripts\activate      # Linux/macOS: source .venv/bin/activate
+.venv\Scripts\activate
 pip install -r backend/requirements.txt
 pip install -e cli
 
-# 2. Сборка UI и запуск нативного окна Electron (автоматически поднимет локальный движок)
-npm --prefix frontend install && npm --prefix frontend run build
-npm --prefix desktop install && npm --prefix desktop start
-```
+# 2. Оптимизированная сборка фронтенда
+npm --prefix frontend install
+npm --prefix frontend run build
 
-### Вариант Б — Сборка нативного Rust-ядра (`vanguard-core`)
+# 3. Установка Electron и сборка установщика Windows (.exe с вшитой иконкой Vanguard)
+npm --prefix desktop install
+node desktop/node_modules/electron/install.js
+npm --prefix desktop run dist
+```
+Готовые исполняемые файлы появятся в `desktop/dist/`.
+
+### 2. Сборка многопоточного ядра на Rust (`vanguard-core`)
 
 ```bash
 cd scanner-core
 cargo test
 cargo build --release
-./target/release/vanguard-core scan ../demo-project
 ```
 
-### Вариант В — Серверный стек Docker Compose (PostgreSQL 16 + Redis 7 + Celery + Nginx)
+### 3. Серверное развёртывание через Docker Compose (PostgreSQL 16 + Redis 7 + Celery)
 
 ```bash
 cp .env.example .env
 docker compose up --build -d
-# Консоль: http://localhost:3000 | Swagger API: http://localhost:8000/docs
 ```
 
 ---
 
-## Тестирование
+## Автоматизированные тесты
 
 ```bash
-# Python Unit + Integration + Desktop Workspace + Security + CLI (21 тест)
-pytest -c pytest.ini
+# Полный набор Python-тестов (Unit, Integration, Git/SSRF, Desktop Patching, Security Isolation, CLI)
+.venv\Scripts\pytest.exe -c pytest.ini tests
 
-# Rust Core Unit Tests (энтропия Шеннона и маскирование секретов)
+# Тесты Rust-ядра
 cd scanner-core && cargo test
 ```
 
 ## Лицензия
 
-Распространяется под лицензией [MIT](LICENSE).
+Проект распространяется под лицензией [MIT](LICENSE).

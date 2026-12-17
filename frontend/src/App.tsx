@@ -1,35 +1,56 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { api, getStoredToken, setStoredToken } from './api/client';
-import type { Project, User } from './types';
+import type { LocalScanResult, Project, User } from './types';
 import { Layout, type NavSection } from './components/Layout';
 import { ToastProvider } from './components/Toast';
 import { CommandPalette } from './components/CommandPalette';
 import { NewScanModal } from './components/NewScanModal';
 import { VanguardLogo } from './components/VanguardLogo';
 import { LandingAuthPage } from './pages/LandingAuthPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { WorkspaceStudioPage } from './pages/WorkspaceStudioPage';
-import { LiveSandboxPage } from './pages/LiveSandboxPage';
-import { ProjectsPage } from './pages/ProjectsPage';
-import { ProjectDetailPage } from './pages/ProjectDetailPage';
-import { ScansPage } from './pages/ScansPage';
-import { ScanDetailPage } from './pages/ScanDetailPage';
-import { FindingsPage } from './pages/FindingsPage';
-import { ReportsPage } from './pages/ReportsPage';
-import { SettingsPage } from './pages/SettingsPage';
 import { getInitialLang, type Lang, persistLang } from './i18n/translations';
 
-const DESKTOP_LOGOUT_FLAG = 'vanguard_desktop_signed_out';
+// Lazy-loaded views for minimal initial bundle weight and snappy startup
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+);
+const WorkspaceStudioPage = lazy(() =>
+  import('./pages/WorkspaceStudioPage').then((m) => ({ default: m.WorkspaceStudioPage })),
+);
+const LiveSandboxPage = lazy(() =>
+  import('./pages/LiveSandboxPage').then((m) => ({ default: m.LiveSandboxPage })),
+);
+const ProjectsPage = lazy(() =>
+  import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })),
+);
+const ProjectDetailPage = lazy(() =>
+  import('./pages/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage })),
+);
+const ScansPage = lazy(() =>
+  import('./pages/ScansPage').then((m) => ({ default: m.ScansPage })),
+);
+const ScanDetailPage = lazy(() =>
+  import('./pages/ScanDetailPage').then((m) => ({ default: m.ScanDetailPage })),
+);
+const FindingsPage = lazy(() =>
+  import('./pages/FindingsPage').then((m) => ({ default: m.FindingsPage })),
+);
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
 
 function VanguardConsole() {
   const isDesktop = Boolean(window.vanguardDesktop?.isDesktop);
   const [user, setUser] = useState<User | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [lang, setLang] = useState<Lang>(getInitialLang);
-  const [section, setSection] = useState<NavSection>(isDesktop ? 'workspace' : 'dashboard');
+  const [section, setSection] = useState<NavSection>('dashboard');
   const [navHistory, setNavHistory] = useState<NavSection[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
+  const [activeWorkspaceScan, setActiveWorkspaceScan] = useState<LocalScanResult | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [newScanOpen, setNewScanOpen] = useState(false);
@@ -44,15 +65,6 @@ function VanguardConsole() {
     const init = async () => {
       const token = getStoredToken();
       if (!token) {
-        if (isDesktop && localStorage.getItem(DESKTOP_LOGOUT_FLAG) !== '1') {
-          try {
-            const demoResp = await api.demoLogin();
-            setStoredToken(demoResp.access_token);
-            setUser(demoResp.user);
-          } catch {
-            // Backend may still be booting; user can retry on Auth screen
-          }
-        }
         setCheckingAuth(false);
         return;
       }
@@ -61,21 +73,12 @@ function VanguardConsole() {
         setUser(res.user);
       } catch {
         setStoredToken(null);
-        if (isDesktop && localStorage.getItem(DESKTOP_LOGOUT_FLAG) !== '1') {
-          try {
-            const demoResp = await api.demoLogin();
-            setStoredToken(demoResp.access_token);
-            setUser(demoResp.user);
-          } catch {
-            // Fall through to auth screen
-          }
-        }
       } finally {
         setCheckingAuth(false);
       }
     };
     init();
-  }, [isDesktop]);
+  }, []);
 
   useEffect(() => {
     if (!isDesktop || !window.vanguardDesktop?.onMenuCommand) return;
@@ -135,22 +138,19 @@ function VanguardConsole() {
   };
 
   const handleLogout = async () => {
-    if (isDesktop) {
-      localStorage.setItem(DESKTOP_LOGOUT_FLAG, '1');
-    }
     await api.logout();
     setUser(null);
-    setSection(isDesktop ? 'workspace' : 'dashboard');
+    setSection('dashboard');
     setNavHistory([]);
     setSelectedProjectId(null);
     setSelectedScanId(null);
+    setActiveWorkspaceScan(null);
   };
 
   if (checkingAuth) {
     return (
-      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-[#08090C] text-sm text-zinc-400">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-[#090A0E] text-sm text-zinc-400">
         <VanguardLogo className="h-10 w-10 animate-pulse" variant="dark" iconOnly />
-        <span className="font-mono text-xs text-zinc-500">Initializing Vanguard Studio…</span>
       </div>
     );
   }
@@ -158,10 +158,7 @@ function VanguardConsole() {
   if (!user) {
     return (
       <LandingAuthPage
-        onAuthenticated={(u) => {
-          localStorage.removeItem(DESKTOP_LOGOUT_FLAG);
-          setUser(u);
-        }}
+        onAuthenticated={setUser}
         lang={lang}
         onLangChange={handleLangChange}
       />
@@ -203,6 +200,7 @@ function VanguardConsole() {
         return (
           <WorkspaceStudioPage
             lang={lang}
+            initialScanResult={activeWorkspaceScan}
             onOpenScanDetail={(scanId) => setSelectedScanId(scanId)}
           />
         );
@@ -215,9 +213,9 @@ function VanguardConsole() {
       case 'findings':
         return <FindingsPage lang={lang} externalSearch={globalSearch} />;
       case 'reports':
-        return <ReportsPage />;
+        return <ReportsPage lang={lang} />;
       case 'settings':
-        return <SettingsPage user={user} />;
+        return <SettingsPage user={user} lang={lang} />;
     }
   };
 
@@ -237,7 +235,15 @@ function VanguardConsole() {
         onGlobalSearchChange={setGlobalSearch}
         onLogout={handleLogout}
       >
-        {renderContent()}
+        <Suspense
+          fallback={
+            <div className="flex h-64 items-center justify-center text-xs text-zinc-500">
+              {lang === 'ru' ? 'Загрузка…' : 'Loading…'}
+            </div>
+          }
+        >
+          {renderContent()}
+        </Suspense>
       </Layout>
 
       <CommandPalette
@@ -259,9 +265,15 @@ function VanguardConsole() {
         open={newScanOpen}
         onClose={() => setNewScanOpen(false)}
         lang={lang}
-        onScanCompleted={(scanId) => {
+        onScanCompleted={(scanId, wsResult) => {
           setSelectedProjectId(null);
-          setSelectedScanId(scanId);
+          if (wsResult) {
+            setActiveWorkspaceScan(wsResult);
+            setSelectedScanId(null);
+            setSection('workspace');
+          } else {
+            setSelectedScanId(scanId);
+          }
         }}
       />
     </>

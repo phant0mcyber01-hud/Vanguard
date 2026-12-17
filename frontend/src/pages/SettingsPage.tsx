@@ -1,19 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, KeyRound, Plus, Terminal, Trash2 } from 'lucide-react';
-import { api } from '../api/client';
+import { Check, Copy, Eye, EyeOff, KeyRound, Lock, Plus, Terminal, Trash2 } from 'lucide-react';
+import { api, ApiError } from '../api/client';
 import type { CliToken, User } from '../types';
+import type { Lang } from '../i18n/translations';
+import { useToast } from '../components/Toast';
 
 interface SettingsPageProps {
   user: User;
+  lang?: Lang;
 }
 
-export const SettingsPage: React.FC<SettingsPageProps> = ({ user }) => {
+export const SettingsPage: React.FC<SettingsPageProps> = ({ user, lang = 'ru' }) => {
+  const { pushToast } = useToast();
   const [tokens, setTokens] = useState<CliToken[]>([]);
   const [tokenName, setTokenName] = useState('');
   const [expiresDays, setExpiresDays] = useState(30);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [creating, setCreating] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [updatingPw, setUpdatingPw] = useState(false);
 
   const load = async () => {
     const list = await api.listCliTokens();
@@ -47,48 +57,160 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user }) => {
     await load();
   };
 
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      pushToast(
+        lang === 'ru'
+          ? 'Новый пароль должен содержать не менее 8 символов.'
+          : 'New password must be at least 8 characters.',
+        'error',
+      );
+      return;
+    }
+    setUpdatingPw(true);
+    try {
+      await api.changePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      pushToast(
+        lang === 'ru' ? 'Пароль успешно обновлён.' : 'Password updated successfully.',
+        'success',
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof ApiError ? err.message : 'Failed to update password',
+        'error',
+      );
+    } finally {
+      setUpdatingPw(false);
+    }
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="vg-page-enter space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">Settings</h1>
-        <p className="mt-1 text-sm text-zinc-400">
-          Manage your account profile and scoped CLI tokens for local scanning.
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-100">
+          {lang === 'ru' ? 'Настройки профиля и доступа' : 'Account & Access Settings'}
+        </h1>
+        <p className="mt-0.5 text-xs text-zinc-400">
+          {lang === 'ru'
+            ? 'Управление учётной записью, смена пароля и выпуск токенов для консольного клиента.'
+            : 'Manage your profile, update your password, and issue scoped CLI tokens.'}
         </p>
       </div>
 
       {/* Account Card */}
-      <div className="rounded-xl border border-[#222630] bg-[#111318] p-5">
-        <h2 className="text-sm font-semibold text-zinc-100">Account</h2>
+      <div className="vg-panel rounded-xl p-5">
+        <h2 className="text-sm font-semibold text-zinc-100">
+          {lang === 'ru' ? 'Профиль пользователя' : 'Account Profile'}
+        </h2>
         <div className="mt-3 grid grid-cols-1 gap-4 text-sm sm:grid-cols-3">
           <div>
             <p className="text-xs text-zinc-500">Email</p>
             <p className="mt-1 font-mono text-xs text-zinc-200">{user.email}</p>
           </div>
           <div>
-            <p className="text-xs text-zinc-500">Display name</p>
-            <p className="mt-1 text-xs text-zinc-200">{user.full_name || '—'}</p>
+            <p className="text-xs text-zinc-500">{lang === 'ru' ? 'Имя / Никнейм' : 'Display name'}</p>
+            <p className="mt-1 text-xs font-medium text-zinc-200">{user.full_name || '—'}</p>
           </div>
           <div>
-            <p className="text-xs text-zinc-500">User ID</p>
+            <p className="text-xs text-zinc-500">{lang === 'ru' ? 'ID профиля' : 'User ID'}</p>
             <p className="mt-1 font-mono text-xs text-zinc-400">{user.id}</p>
           </div>
         </div>
       </div>
 
+      {/* Password Update */}
+      <div className="vg-panel rounded-xl p-5">
+        <div className="flex items-center gap-2">
+          <Lock className="h-4 w-4 text-[#F05032]" />
+          <h2 className="text-sm font-semibold text-zinc-100">
+            {lang === 'ru' ? 'Смена пароля' : 'Change Password'}
+          </h2>
+        </div>
+        <form onSubmit={handlePasswordChange} className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-12">
+          <div className="sm:col-span-5">
+            <label htmlFor="cur-pw" className="mb-1.5 block text-xs text-zinc-400">
+              {lang === 'ru' ? 'Текущий пароль' : 'Current password'}
+            </label>
+            <div className="relative">
+              <input
+                id="cur-pw"
+                type={showCurrentPw ? 'text' : 'password'}
+                required
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="w-full bg-[#0B0D12] pr-11 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCurrentPw((v) => !v)}
+                aria-label={lang === 'ru' ? 'Показать текущий пароль' : 'Toggle current password'}
+                className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-zinc-400 hover:text-zinc-100"
+              >
+                {showCurrentPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="sm:col-span-5">
+            <label htmlFor="new-pw" className="mb-1.5 block text-xs text-zinc-400">
+              {lang === 'ru' ? 'Новый пароль (8+ символов, буква и цифра)' : 'New password (8+ chars)'}
+            </label>
+            <div className="relative">
+              <input
+                id="new-pw"
+                type={showNewPw ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full bg-[#0B0D12] pr-11 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPw((v) => !v)}
+                aria-label={lang === 'ru' ? 'Показать новый пароль' : 'Toggle new password'}
+                className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-zinc-400 hover:text-zinc-100"
+              >
+                {showNewPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-end sm:col-span-2">
+            <button
+              type="submit"
+              disabled={updatingPw}
+              className="w-full rounded-lg bg-[#F05032] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#DC4225] disabled:opacity-50"
+            >
+              {updatingPw ? '…' : lang === 'ru' ? 'Обновить' : 'Update'}
+            </button>
+          </div>
+        </form>
+      </div>
+
       {/* Scoped CLI Tokens */}
-      <div className="rounded-xl border border-[#222630] bg-[#111318] p-5">
+      <div className="vg-panel rounded-xl p-5">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-[#F05032]" />
-          <h2 className="text-sm font-semibold text-zinc-100">Scoped CLI Tokens</h2>
+          <h2 className="text-sm font-semibold text-zinc-100">
+            {lang === 'ru' ? 'Токены для консольного клиента (CLI)' : 'Scoped CLI Tokens'}
+          </h2>
         </div>
         <p className="mt-1 text-xs text-zinc-400">
-          CLI tokens are hashed with SHA-256 on the server and limited to scanning &amp; reporting scopes.
+          {lang === 'ru'
+            ? 'Используются для отправки результатов сканирования из терминала и CI/CD без передачи основного пароля.'
+            : 'Used to submit scan results from terminal or CI pipelines without exposing your password.'}
         </p>
 
         {createdToken ? (
           <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4">
             <p className="text-xs font-medium text-emerald-300">
-              Copy your new CLI token now — it will not be shown again:
+              {lang === 'ru'
+                ? 'Скопируйте токен сейчас — повторно он показан не будет:'
+                : 'Copy your new CLI token now — it will not be shown again:'}
             </p>
             <div className="mt-2 flex items-center justify-between gap-2 rounded border border-emerald-500/30 bg-[#0A0B0E] px-3 py-2">
               <code className="truncate font-mono text-xs text-emerald-200">{createdToken}</code>
@@ -111,7 +233,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user }) => {
         <form onSubmit={handleCreate} className="mt-4 flex flex-wrap items-end gap-3">
           <div className="min-w-[220px] flex-1">
             <label htmlFor="cli-token-name" className="mb-1.5 block text-xs text-zinc-400">
-              Token label
+              {lang === 'ru' ? 'Название токена' : 'Token label'}
             </label>
             <input
               id="cli-token-name"
@@ -119,13 +241,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user }) => {
               required
               value={tokenName}
               onChange={(e) => setTokenName(e.target.value)}
-              placeholder="MacBook Pro DevSecOps CLI"
-              className="w-full"
+              placeholder={lang === 'ru' ? 'Рабочий ноутбук / GitHub Actions' : 'Workstation CLI'}
+              className="w-full bg-[#0B0D12] text-xs"
             />
           </div>
           <div className="w-36">
             <label htmlFor="cli-token-days" className="mb-1.5 block text-xs text-zinc-400">
-              Expires (days)
+              {lang === 'ru' ? 'Срок (дней)' : 'Expires (days)'}
             </label>
             <input
               id="cli-token-days"
@@ -134,43 +256,51 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user }) => {
               max={365}
               value={expiresDays}
               onChange={(e) => setExpiresDays(Number(e.target.value))}
-              className="w-full tabular-nums"
+              className="w-full bg-[#0B0D12] text-xs tabular-nums"
             />
           </div>
           <button
             type="submit"
             disabled={creating}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#F05032] px-4 py-2 text-xs font-medium text-white hover:bg-[#DC4225] disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#F05032] px-4 py-2 text-xs font-semibold text-white hover:bg-[#DC4225] disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>{creating ? 'Issuing...' : 'Generate token'}</span>
+            <span>
+              {creating
+                ? '…'
+                : lang === 'ru'
+                  ? 'Выпустить токен'
+                  : 'Generate token'}
+            </span>
           </button>
         </form>
 
-        <div className="mt-5 divide-y divide-[#222630] rounded-lg border border-[#222630] bg-[#0A0B0E]">
+        <div className="mt-5 divide-y divide-[#1D212B] rounded-lg border border-[#1D212B] bg-[#0B0D12]">
           {tokens.length === 0 ? (
-            <p className="p-4 text-xs text-zinc-500">No CLI tokens issued yet.</p>
+            <p className="p-4 text-xs text-zinc-500">
+              {lang === 'ru' ? 'Активных CLI-токенов пока нет.' : 'No CLI tokens issued yet.'}
+            </p>
           ) : (
             tokens.map((t) => (
               <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-zinc-200">{t.name}</span>
-                    <code className="rounded bg-[#111318] px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
+                    <code className="rounded bg-[#141720] px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
                       {t.token_prefix}...
                     </code>
                     {t.revoked_at ? (
                       <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] text-red-400">
-                        Revoked
+                        {lang === 'ru' ? 'Отозван' : 'Revoked'}
                       </span>
                     ) : (
                       <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-400">
-                        Active
+                        {lang === 'ru' ? 'Активен' : 'Active'}
                       </span>
                     )}
                   </div>
                   <p className="mt-1 font-mono text-[11px] text-zinc-500">
-                    Scopes: {t.scopes.join(', ')} &middot; Expires {new Date(t.expires_at).toLocaleDateString()}
+                    {t.scopes.join(', ')} &middot; {new Date(t.expires_at).toLocaleDateString()}
                   </p>
                 </div>
                 {!t.revoked_at ? (
@@ -180,7 +310,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user }) => {
                     className="inline-flex items-center gap-1 rounded border border-red-500/30 px-2.5 py-1 text-red-400 hover:bg-red-500/10"
                   >
                     <Trash2 className="h-3 w-3" />
-                    <span>Revoke</span>
+                    <span>{lang === 'ru' ? 'Отозвать' : 'Revoke'}</span>
                   </button>
                 ) : null}
               </div>
@@ -189,24 +319,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user }) => {
         </div>
       </div>
 
-      {/* CLI Quickstart */}
-      <div className="rounded-xl border border-[#222630] bg-[#111318] p-5">
+      {/* CLI Reference */}
+      <div className="vg-panel rounded-xl p-5">
         <div className="flex items-center gap-2">
           <Terminal className="h-4 w-4 text-[#F05032]" />
-          <h2 className="text-sm font-semibold text-zinc-100">CLI Quickstart</h2>
+          <h2 className="text-sm font-semibold text-zinc-100">
+            {lang === 'ru' ? 'Подключение из терминала' : 'Terminal CLI Quickstart'}
+          </h2>
         </div>
-        <pre className="mt-3 overflow-x-auto rounded-lg border border-[#222630] bg-[#0A0B0E] p-4 font-mono text-xs leading-relaxed text-zinc-300">
-{`# 1. Authenticate local CLI with a scoped token
-vanguard login --url http://localhost:8000 --email ${user.email}
-
-# 2. Verify installed local analyzers (Semgrep, Trivy, Gitleaks)
-vanguard check-tools
-
-# 3. Scan a local repository (source stays local, secrets masked before upload)
+        <pre className="mt-3 overflow-x-auto rounded-lg border border-[#1D212B] bg-[#0B0D12] p-4 font-mono text-xs leading-relaxed text-zinc-300">
+{`vanguard login --url http://127.0.0.1:8000 --email ${user.email}
 vanguard scan ./my-project
-
-# 4. Inspect scan status and export SARIF 2.1.0 report
-vanguard status
 vanguard report <scan_id> --format sarif --output vanguard.sarif.json`}
         </pre>
       </div>

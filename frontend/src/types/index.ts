@@ -206,6 +206,7 @@ export interface FileRiskEntry {
 
 export interface LocalScanResult {
   workspace_path: string;
+  repo_url?: string | null;
   project_id: string;
   scan: Scan;
   telemetry: {

@@ -1,6 +1,13 @@
-"""Desktop Local Workspace Explorer, Live Code Audit Sandbox, and Direct Folder Scanner API."""
+"""Desktop Local Workspace Explorer, GitHub/Git Repository Auditor, and Live Code Sandbox API."""
+import base64
+import ipaddress
+import os
 from pathlib import Path
+import re
+import shutil
+import stat
 import subprocess
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
@@ -36,6 +43,69 @@ from app.services.scan_service import create_scan, submit_scan_results
 router = APIRouter(prefix="/workspace", tags=["desktop-workspace"])
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
+VANGUARD_HOME = Path.home() / ".vanguard"
+CLONED_REPOS_DIR = VANGUARD_HOME / "repos"
+EMPTY_HOOKS_DIR = VANGUARD_HOME / "empty-hooks"
+_SAFE_SLUG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_SHORTHAND_RE = re.compile(r"^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$")
+
+
+def _remove_readonly(func, path, _excinfo):
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    except OSError:
+        pass
+
+
+def _normalize_git_target(raw_url: str, explicit_branch: str | None) -> tuple[str, str, str, str, str | None]:
+    """Validate and normalize a GitHub/GitLab/Bitbucket/HTTPS Git URL safely (SSRF & option-injection safe)."""
+    cleaned = raw_url.strip()
+    if not cleaned or cleaned.startswith("-"):
+        raise BadRequestError("Invalid repository URL")
+
+    shorthand = _SHORTHAND_RE.match(cleaned)
+    if shorthand:
+        cleaned = f"https://github.com/{shorthand.group(1)}/{shorthand.group(2)}.git"
+
+    parsed = urlparse(cleaned)
+    if parsed.scheme != "https":
+        raise BadRequestError("Only HTTPS Git repository URLs are supported (e.g. https://github.com/owner/repo)")
+    if parsed.username or parsed.password:
+        raise BadRequestError("Do not embed credentials in the URL; use the access token field instead")
+
+    host = (parsed.hostname or "").lower().strip()
+    if not host or host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith(".local"):
+        raise BadRequestError("Local or internal hosts are not allowed for remote Git cloning")
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            raise BadRequestError("Private IP addresses are not allowed for remote Git cloning")
+    except ValueError:
+        pass
+
+    parts = [p for p in parsed.path.split("/") if p]
+    if len(parts) < 2:
+        raise BadRequestError("Repository URL must include owner and repository name (e.g. https://github.com/owner/repo)")
+
+    owner = parts[0]
+    repo = parts[1][:-4] if parts[1].endswith(".git") else parts[1]
+    inferred_branch = explicit_branch.strip() if explicit_branch and explicit_branch.strip() else None
+
+    # Support pasting browser URLs like https://github.com/owner/repo/tree/develop
+    if len(parts) >= 4 and parts[2] == "tree" and not inferred_branch:
+        inferred_branch = parts[3]
+
+    if not (_SAFE_SLUG_RE.match(owner) and _SAFE_SLUG_RE.match(repo)):
+        raise BadRequestError("Repository owner or name contains unsupported characters")
+    if inferred_branch and (inferred_branch.startswith("-") or not re.match(r"^[A-Za-z0-9._/-]+$", inferred_branch)):
+        raise BadRequestError("Invalid branch or tag name")
+
+    port_suffix = f":{parsed.port}" if parsed.port and parsed.port != 443 else ""
+    clone_url = f"https://{host}{port_suffix}/{owner}/{repo}.git"
+    display_repo = f"{host}/{owner}/{repo}"
+    safe_folder_name = f"{host}__{owner}__{repo}".replace(":", "_")
+    return clone_url, display_repo, repo, safe_folder_name, inferred_branch
 
 
 def _require_local_workspace_enabled() -> None:
@@ -79,6 +149,13 @@ class LocalScanRequest(BaseModel):
     project_name: str | None = Field(default=None, max_length=160)
 
 
+class GitScanRequest(BaseModel):
+    repo_url: str = Field(..., min_length=3, max_length=512)
+    branch: str | None = Field(default=None, max_length=120)
+    access_token: str | None = Field(default=None, max_length=512)
+    project_name: str | None = Field(default=None, max_length=160)
+
+
 class InstantAuditRequest(BaseModel):
     filename: str = Field(default="app.py", min_length=1, max_length=255)
     content: str = Field(..., max_length=250_000)
@@ -93,32 +170,35 @@ class ApplyPatchRequest(BaseModel):
 
 @router.get("/presets")
 def get_workspace_presets(auth: AuthContext = Depends(get_auth_context)):
-    """Return convenient local folders (demo-project, current workspace, sibling projects) for Desktop quick-open."""
+    """Return real local repositories and previously cloned Git repositories for quick selection."""
     _require_local_workspace_enabled()
     require_scope(auth, "projects:read")
 
     presets: list[dict[str, str]] = []
-    demo_dir = REPO_ROOT / "demo-project"
-    if demo_dir.is_dir():
-        presets.append(
-            {
-                "label": "demo-project (Vulnerable Benchmark)",
-                "path": str(demo_dir),
-                "kind": "benchmark",
-            }
-        )
-    presets.append(
-        {
-            "label": "Vanguard Platform (Self-Audit)",
-            "path": str(REPO_ROOT),
-            "kind": "self",
-        }
-    )
+
+    if CLONED_REPOS_DIR.is_dir():
+        for cloned in sorted(CLONED_REPOS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if cloned.is_dir():
+                parts = cloned.name.split("__")
+                label = f"{parts[1]}/{parts[2]}" if len(parts) >= 3 else cloned.name
+                presets.append(
+                    {
+                        "label": label,
+                        "path": str(cloned),
+                        "kind": "git-repo",
+                    }
+                )
+            if len(presets) >= 5:
+                break
 
     parent = REPO_ROOT.parent
     if parent.is_dir():
         for child in sorted(parent.iterdir()):
-            if child.is_dir() and child != REPO_ROOT and not child.name.startswith("."):
+            if (
+                child.is_dir()
+                and not child.name.startswith(".")
+                and "demo" not in child.name.lower()
+            ):
                 presets.append(
                     {
                         "label": child.name,
@@ -126,10 +206,11 @@ def get_workspace_presets(auth: AuthContext = Depends(get_auth_context)):
                         "kind": "local-repo",
                     }
                 )
-            if len(presets) >= 10:
+            if len(presets) >= 9:
                 break
 
-    return ok({"default_root": str(REPO_ROOT), "presets": presets})
+    default_root = presets[0]["path"] if presets else str(Path.home())
+    return ok({"default_root": default_root, "presets": presets})
 
 
 @router.get("/browse")
@@ -226,23 +307,17 @@ def read_masked_workspace_file(
     )
 
 
-@router.post("/scan-local")
-def run_local_directory_deep_scan(
-    payload: LocalScanRequest,
-    auth: AuthContext = Depends(get_auth_context),
-    db: Session = Depends(get_db),
-):
-    """Execute the Polyglot Deep Scanner on a local directory and persist normalized results."""
-    _require_local_workspace_enabled()
-    require_scope(auth, "scans:write")
-
-    folder = Path(payload.path).expanduser().resolve()
-    if not folder.exists() or not folder.is_dir():
-        raise BadRequestError(f"Target folder does not exist: {folder}")
-
+def _execute_and_persist_folder_scan(
+    db: Session,
+    auth: AuthContext,
+    folder: Path,
+    desired_name: str,
+    repository_label: str,
+    description_label: str,
+    repo_url: str | None = None,
+) -> dict:
     deep_report = scan_local_directory(folder)
     branch, commit_hash = _detect_git_info(folder)
-    desired_name = (payload.project_name or folder.name).strip()
 
     existing_proj = db.scalar(
         select(Project).where(
@@ -252,7 +327,12 @@ def run_local_directory_deep_scan(
     )
     if existing_proj:
         project_id = existing_proj.id
-        existing_proj.description = f"Local workspace: {folder}"
+        existing_proj.description = description_label
+        existing_proj.repository_name = repository_label
+        if branch:
+            existing_proj.branch = branch
+        if commit_hash:
+            existing_proj.commit_hash = commit_hash
         db.commit()
     else:
         created_proj = create_project(
@@ -260,8 +340,8 @@ def run_local_directory_deep_scan(
             auth.user,
             ProjectCreateRequest(
                 name=desired_name,
-                description=f"Local workspace: {folder}",
-                repository_name=folder.name,
+                description=description_label,
+                repository_name=repository_label,
                 branch=branch or "local",
                 commit_hash=commit_hash,
             ),
@@ -312,28 +392,139 @@ def run_local_directory_deep_scan(
         ScanResultsSubmitRequest(
             commit_hash=commit_hash,
             branch=branch or "local",
-            idempotency_key=f"local-ws-{scan_created.id}",
+            idempotency_key=f"ws-{scan_created.id}",
             tools=tools_input,
             findings=findings_input,
         ),
     )
 
+    return {
+        "workspace_path": str(folder),
+        "repo_url": repo_url,
+        "project_id": str(project_id),
+        "scan": final_scan.model_dump(mode="json"),
+        "telemetry": {
+            "files_scanned": deep_report.files_scanned,
+            "lines_scanned": deep_report.lines_scanned,
+            "ast_nodes_analyzed": deep_report.ast_nodes_analyzed,
+            "duration_ms": deep_report.duration_ms,
+            "security_score": deep_report.security_score,
+            "grade": deep_report.grade,
+            "file_risk_map": deep_report.file_risk_map,
+        },
+        "findings_preview": [rf.to_dict() for rf in deep_report.findings[:100]],
+    }
+
+
+@router.post("/scan-local")
+def run_local_directory_deep_scan(
+    payload: LocalScanRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    """Execute the Deep Security Scanner on a local directory and persist normalized results."""
+    _require_local_workspace_enabled()
+    require_scope(auth, "scans:write")
+
+    folder = Path(payload.path).expanduser().resolve()
+    if not folder.exists() or not folder.is_dir():
+        raise BadRequestError(f"Target folder does not exist: {folder}")
+
+    desired_name = (payload.project_name or folder.name).strip()
     return ok(
-        {
-            "workspace_path": str(folder),
-            "project_id": str(project_id),
-            "scan": final_scan.model_dump(mode="json"),
-            "telemetry": {
-                "files_scanned": deep_report.files_scanned,
-                "lines_scanned": deep_report.lines_scanned,
-                "ast_nodes_analyzed": deep_report.ast_nodes_analyzed,
-                "duration_ms": deep_report.duration_ms,
-                "security_score": deep_report.security_score,
-                "grade": deep_report.grade,
-                "file_risk_map": deep_report.file_risk_map,
-            },
-            "findings_preview": [rf.to_dict() for rf in deep_report.findings[:100]],
-        }
+        _execute_and_persist_folder_scan(
+            db=db,
+            auth=auth,
+            folder=folder,
+            desired_name=desired_name,
+            repository_label=folder.name,
+            description_label=f"Local workspace: {folder}",
+        )
+    )
+
+
+@router.post("/scan-git")
+def run_remote_git_repository_scan(
+    payload: GitScanRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    """Safely clone a GitHub, GitLab, Bitbucket, or HTTPS Git repository (shell=False, hooks disabled) and audit it."""
+    _require_local_workspace_enabled()
+    require_scope(auth, "scans:write")
+
+    clone_url, display_repo, repo_short, safe_folder_name, target_branch = _normalize_git_target(
+        payload.repo_url, payload.branch
+    )
+
+    CLONED_REPOS_DIR.mkdir(parents=True, exist_ok=True)
+    EMPTY_HOOKS_DIR.mkdir(parents=True, exist_ok=True)
+    dest_dir = CLONED_REPOS_DIR / safe_folder_name
+
+    if dest_dir.exists():
+        shutil.rmtree(dest_dir, onerror=_remove_readonly)
+
+    cmd = [
+        "git",
+        "-c",
+        f"core.hooksPath={EMPTY_HOOKS_DIR}",
+        "-c",
+        "protocol.file.allow=never",
+        "-c",
+        "core.symlinks=false",
+    ]
+    if payload.access_token and payload.access_token.strip():
+        raw_basic = f"x-access-token:{payload.access_token.strip()}".encode("utf-8")
+        b64_token = base64.b64encode(raw_basic).decode("ascii")
+        cmd.extend(["-c", f"http.extraHeader=Authorization: Basic {b64_token}"])
+
+    cmd.extend(["clone", "--depth", "1", "--single-branch", "--no-tags"])
+    if target_branch:
+        cmd.extend(["--branch", target_branch])
+    cmd.extend([clone_url, str(dest_dir)])
+
+    git_env = {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GCM_INTERACTIVE": "never",
+    }
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=90,
+            check=False,
+            env=git_env,
+        )
+    except FileNotFoundError as exc:
+        raise BadRequestError("Git client is not installed on this machine") from exc
+    except subprocess.TimeoutExpired as exc:
+        if dest_dir.exists():
+            shutil.rmtree(dest_dir, onerror=_remove_readonly)
+        raise BadRequestError("Cloning repository timed out after 90 seconds") from exc
+
+    if proc.returncode != 0:
+        if dest_dir.exists():
+            shutil.rmtree(dest_dir, onerror=_remove_readonly)
+        safe_err = mask_secrets((proc.stderr or proc.stdout or "Git clone failed").strip())
+        if payload.access_token and payload.access_token.strip():
+            safe_err = safe_err.replace(payload.access_token.strip(), "[REDACTED_TOKEN]")
+        raise BadRequestError(f"Unable to clone repository ({display_repo}): {safe_err[:280]}")
+
+    desired_name = (payload.project_name or display_repo.split("/", 1)[-1]).strip()
+    return ok(
+        _execute_and_persist_folder_scan(
+            db=db,
+            auth=auth,
+            folder=dest_dir,
+            desired_name=desired_name,
+            repository_label=display_repo,
+            description_label=f"Git repository: https://{display_repo}",
+            repo_url=f"https://{display_repo}",
+        )
     )
 
 

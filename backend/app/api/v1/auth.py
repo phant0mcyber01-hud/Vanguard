@@ -10,6 +10,7 @@ from app.core.exceptions import ForbiddenError
 from app.core.responses import ok
 from app.schemas.auth import (
     AuthTokenResponse,
+    ChangePasswordRequest,
     CliTokenCreatedResponse,
     CliTokenCreateRequest,
     CliTokenResponse,
@@ -20,6 +21,7 @@ from app.schemas.auth import (
 from app.services.auth_service import (
     AuthContext,
     authenticate_user,
+    change_user_password,
     create_cli_token_record,
     create_web_session,
     list_cli_tokens,
@@ -101,6 +103,18 @@ def demo_login(db: Session = Depends(get_db)):
 def logout(auth: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
     logout_session(db, auth)
     return ok({"logged_out": True})
+
+
+@router.post("/change-password")
+def update_password(
+    payload: ChangePasswordRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    if auth.auth_type != "jwt":
+        raise ForbiddenError("Password can only be changed from an authenticated session", code="JWT_REQUIRED")
+    change_user_password(db, auth.user, payload.current_password, payload.new_password)
+    return ok({"password_updated": True})
 
 
 @router.get("/me")

@@ -5,12 +5,22 @@
 @layer base {
   :root {
     color-scheme: dark;
+    --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
 
   body {
-    background-color: #0a0b0e;
+    background-color: #090a0e;
     color: #f4f4f5;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: var(--font-sans);
+    letter-spacing: -0.005em;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
   }
 
   /* Exact (0,0,1) specificity so Tailwind utilities like pl-10, pr-10, py-2.5 always win cleanly */

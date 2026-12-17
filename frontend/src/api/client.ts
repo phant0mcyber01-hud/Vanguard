@@ -112,6 +112,13 @@ export const api = {
     }
   },
 
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await request('/api/v1/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+  },
+
   async me(): Promise<{ user: User; auth_type: string; scopes: string[] }> {
     const res = await request<{ user: User; auth_type: string; scopes: string[] }>('/api/v1/auth/me');
     return res.data;
@@ -329,6 +336,24 @@ export const api = {
     const res = await request<LocalScanResult>('/api/v1/workspace/scan-local', {
       method: 'POST',
       body: JSON.stringify({ path, project_name: projectName || null }),
+    });
+    return res.data;
+  },
+
+  async scanGitRepository(payload: {
+    repo_url: string;
+    branch?: string;
+    access_token?: string;
+    project_name?: string;
+  }): Promise<LocalScanResult> {
+    const res = await request<LocalScanResult>('/api/v1/workspace/scan-git', {
+      method: 'POST',
+      body: JSON.stringify({
+        repo_url: payload.repo_url,
+        branch: payload.branch || null,
+        access_token: payload.access_token || null,
+        project_name: payload.project_name || null,
+      }),
     });
     return res.data;
   },
