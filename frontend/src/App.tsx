@@ -19,11 +19,14 @@ import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { getInitialLang, type Lang, persistLang } from './i18n/translations';
 
+const DESKTOP_LOGOUT_FLAG = 'vanguard_desktop_signed_out';
+
 function VanguardConsole() {
+  const isDesktop = Boolean(window.vanguardDesktop?.isDesktop);
   const [user, setUser] = useState<User | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [lang, setLang] = useState<Lang>(getInitialLang);
-  const [section, setSection] = useState<NavSection>('dashboard');
+  const [section, setSection] = useState<NavSection>(isDesktop ? 'workspace' : 'dashboard');
   const [navHistory, setNavHistory] = useState<NavSection[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
@@ -41,6 +44,15 @@ function VanguardConsole() {
     const init = async () => {
       const token = getStoredToken();
       if (!token) {
+        if (isDesktop && localStorage.getItem(DESKTOP_LOGOUT_FLAG) !== '1') {
+          try {
+            const demoResp = await api.demoLogin();
+            setStoredToken(demoResp.access_token);
+            setUser(demoResp.user);
+          } catch {
+            // Backend may still be booting; user can retry on Auth screen
+          }
+        }
         setCheckingAuth(false);
         return;
       }
@@ -49,12 +61,36 @@ function VanguardConsole() {
         setUser(res.user);
       } catch {
         setStoredToken(null);
+        if (isDesktop && localStorage.getItem(DESKTOP_LOGOUT_FLAG) !== '1') {
+          try {
+            const demoResp = await api.demoLogin();
+            setStoredToken(demoResp.access_token);
+            setUser(demoResp.user);
+          } catch {
+            // Fall through to auth screen
+          }
+        }
       } finally {
         setCheckingAuth(false);
       }
     };
     init();
-  }, []);
+  }, [isDesktop]);
+
+  useEffect(() => {
+    if (!isDesktop || !window.vanguardDesktop?.onMenuCommand) return;
+    return window.vanguardDesktop.onMenuCommand((cmd) => {
+      if (cmd === 'open-folder') {
+        setSection('workspace');
+        setSelectedProjectId(null);
+        setSelectedScanId(null);
+      } else if (cmd === 'open-sandbox') {
+        setSection('sandbox');
+        setSelectedProjectId(null);
+        setSelectedScanId(null);
+      }
+    });
+  }, [isDesktop]);
 
   useEffect(() => {
     if (!user) return;
@@ -99,9 +135,12 @@ function VanguardConsole() {
   };
 
   const handleLogout = async () => {
+    if (isDesktop) {
+      localStorage.setItem(DESKTOP_LOGOUT_FLAG, '1');
+    }
     await api.logout();
     setUser(null);
-    setSection('dashboard');
+    setSection(isDesktop ? 'workspace' : 'dashboard');
     setNavHistory([]);
     setSelectedProjectId(null);
     setSelectedScanId(null);
@@ -119,7 +158,10 @@ function VanguardConsole() {
   if (!user) {
     return (
       <LandingAuthPage
-        onAuthenticated={setUser}
+        onAuthenticated={(u) => {
+          localStorage.removeItem(DESKTOP_LOGOUT_FLAG);
+          setUser(u);
+        }}
         lang={lang}
         onLangChange={handleLangChange}
       />

@@ -340,4 +340,25 @@ export const api = {
     });
     return res.data;
   },
+
+  async applyWorkspacePatch(
+    rootPath: string,
+    filePath: string,
+    lineNumber: number,
+    replacement: string,
+  ): Promise<WorkspaceFilePreview & { applied_line: number }> {
+    const res = await request<WorkspaceFilePreview & { applied_line: number }>(
+      '/api/v1/workspace/apply-patch',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          root_path: rootPath,
+          file_path: filePath,
+          line_number: lineNumber,
+          replacement,
+        }),
+      },
+    );
+    return res.data;
+  },
 };

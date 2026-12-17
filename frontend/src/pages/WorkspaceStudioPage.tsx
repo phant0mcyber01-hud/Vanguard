@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Check,
   Copy,
+  ExternalLink,
   FileCode2,
   Folder,
   FolderOpen,
@@ -11,6 +12,8 @@ import {
   Play,
   ShieldCheck,
   Sparkles,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
@@ -40,10 +43,15 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
   const [scanResult, setScanResult] = useState<LocalScanResult | null>(null);
 
   const [dirEntries, setDirEntries] = useState<WorkspaceEntry[]>([]);
+  const [explorerMode, setExplorerMode] = useState<'risk' | 'files'>('risk');
+  const [explorerPath, setExplorerPath] = useState('');
+  const [explorerParent, setExplorerParent] = useState<string | null>(null);
+  const [openTabs, setOpenTabs] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [filePreview, setFilePreview] = useState<WorkspaceFilePreview | null>(null);
   const [loadingFile, setLoadingFile] = useState(false);
   const [copiedFixLine, setCopiedFixLine] = useState<number | null>(null);
+  const [patchingLine, setPatchingLine] = useState<number | null>(null);
 
   // Disk Browser Modal state (fallback when not using Electron native OS dialog)
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -64,15 +72,69 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
   }, []);
 
   const loadFile = async (rootPath: string, relFile: string) => {
-    setSelectedFile(relFile);
     setLoadingFile(true);
     try {
       const preview = await api.readWorkspaceFile(rootPath, relFile);
+      setSelectedFile(preview.file_path);
+      setOpenTabs((prev) =>
+        prev.includes(preview.file_path) ? prev : [...prev.slice(-7), preview.file_path],
+      );
       setFilePreview(preview);
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Unable to read file', 'error');
     } finally {
       setLoadingFile(false);
+    }
+  };
+
+  const handleApplyPatchToDisk = async (lineNumber: number, replacement: string) => {
+    if (!scanResult || !filePreview) return;
+    setPatchingLine(lineNumber);
+    try {
+      const updated = await api.applyWorkspacePatch(
+        scanResult.workspace_path,
+        filePreview.file_path,
+        lineNumber,
+        replacement,
+      );
+      setFilePreview(updated);
+      const refreshed = await api.scanLocalDirectory(scanResult.workspace_path);
+      setScanResult(refreshed);
+      pushToast(
+        lang === 'ru'
+          ? `Патч применён к ${updated.file_path}:${lineNumber} — рейтинг ${refreshed.telemetry.grade}`
+          : `Patched ${updated.file_path}:${lineNumber} on disk — Grade ${refreshed.telemetry.grade}`,
+        'success',
+      );
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to patch file on disk', 'error');
+    } finally {
+      setPatchingLine(null);
+    }
+  };
+
+  const closeTab = (relFile: string) => {
+    const nextTabs = openTabs.filter((t) => t !== relFile);
+    setOpenTabs(nextTabs);
+    if (selectedFile === relFile) {
+      const fallback = nextTabs[nextTabs.length - 1] || null;
+      setSelectedFile(fallback);
+      if (fallback && scanResult) {
+        loadFile(scanResult.workspace_path, fallback);
+      } else {
+        setFilePreview(null);
+      }
+    }
+  };
+
+  const browseSubfolder = async (nextDir: string) => {
+    try {
+      const listing = await api.browseWorkspace(nextDir);
+      setExplorerPath(listing.current_path);
+      setExplorerParent(listing.parent_path);
+      setDirEntries(listing.entries);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Unable to list folder', 'error');
     }
   };
 
@@ -85,7 +147,10 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
         api.browseWorkspace(folderPath.trim()),
       ]);
       setScanResult(res);
+      setExplorerPath(listing.current_path);
+      setExplorerParent(listing.parent_path);
       setDirEntries(listing.entries);
+      setOpenTabs([]);
 
       const firstRisky = res.telemetry.file_risk_map[0]?.file_path;
       const firstRegularFile = listing.entries.find((e) => !e.is_dir)?.name;
@@ -283,98 +348,221 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
 
       {/* Split-Pane IDE Workbench: File Risk Tree (Left) + Inline Annotated Source Code (Right) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Left File Risk Tree */}
-        <div className="vg-panel flex max-h-[640px] flex-col overflow-hidden rounded-xl lg:col-span-4">
-          <div className="flex items-center justify-between border-b border-[#1D212B] bg-[#0C0E13] px-3.5 py-2.5">
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              {lang === 'ru' ? 'Карта риска файлов' : 'Risk & File Explorer'}
-            </span>
-            <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-              {scanResult?.telemetry.file_risk_map.length ?? 0} flagged
-            </span>
+        {/* Left File Risk Tree & Folder Explorer */}
+        <div className="vg-panel flex max-h-[660px] flex-col overflow-hidden rounded-xl lg:col-span-4">
+          <div className="flex items-center justify-between gap-2 border-b border-[#1D212B] bg-[#0C0E13] px-3 py-2">
+            <div className="inline-flex rounded-md border border-[#1D212B] bg-[#08090C] p-0.5 font-mono text-[10px]">
+              <button
+                type="button"
+                onClick={() => setExplorerMode('risk')}
+                className={`rounded px-2 py-1 transition ${
+                  explorerMode === 'risk'
+                    ? 'bg-[#F05032] font-semibold text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {lang === 'ru' ? 'Карта риска' : 'Risk Map'} ({scanResult?.telemetry.file_risk_map.length ?? 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => setExplorerMode('files')}
+                className={`rounded px-2 py-1 transition ${
+                  explorerMode === 'files'
+                    ? 'bg-[#F05032] font-semibold text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {lang === 'ru' ? 'Папки' : 'Folders'}
+              </button>
+            </div>
+
+            {window.vanguardDesktop?.revealInExplorer && scanResult ? (
+              <button
+                type="button"
+                onClick={() => window.vanguardDesktop?.revealInExplorer?.(scanResult.workspace_path)}
+                title={lang === 'ru' ? 'Открыть папку в Проводнике Windows' : 'Reveal in OS Explorer'}
+                className="inline-flex items-center gap-1 rounded border border-[#242936] bg-[#12151D] px-2 py-1 font-mono text-[10px] text-zinc-300 hover:border-zinc-500 hover:text-white"
+              >
+                <ExternalLink className="h-3 w-3" />
+                <span>Explorer</span>
+              </button>
+            ) : null}
           </div>
 
           <div className="flex-1 divide-y divide-[#171A22] overflow-y-auto">
-            {scanResult && scanResult.telemetry.file_risk_map.length > 0 ? (
-              scanResult.telemetry.file_risk_map.map((risk) => {
-                const active = selectedFile === risk.file_path;
-                return (
+            {explorerMode === 'files' ? (
+              <>
+                {explorerParent && scanResult && explorerPath !== scanResult.workspace_path ? (
                   <button
-                    key={risk.file_path}
                     type="button"
-                    onClick={() => loadFile(scanResult.workspace_path, risk.file_path)}
-                    className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition ${
-                      active ? 'bg-[#171B25] text-white' : 'text-zinc-300 hover:bg-[#13161F]'
-                    }`}
+                    onClick={() => browseSubfolder(explorerParent)}
+                    className="flex w-full items-center gap-2 bg-[#0B0D12] px-3.5 py-2 text-left font-mono text-xs text-zinc-400 hover:bg-[#141720] hover:text-zinc-200"
                   >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <FileCode2
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          risk.critical > 0
-                            ? 'text-red-400'
-                            : risk.high > 0
-                              ? 'text-orange-400'
-                              : 'text-yellow-300'
-                        }`}
-                      />
-                      <span className="truncate font-mono text-xs">{risk.file_path}</span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1 font-mono text-[10px] tabular-nums">
-                      {risk.critical > 0 ? (
-                        <span className="rounded bg-red-500/20 px-1.5 py-0.5 text-red-400">
-                          {risk.critical}C
-                        </span>
-                      ) : null}
-                      {risk.high > 0 ? (
-                        <span className="rounded bg-orange-500/20 px-1.5 py-0.5 text-orange-400">
-                          {risk.high}H
-                        </span>
-                      ) : null}
-                      {risk.medium + risk.low > 0 ? (
-                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-300">
-                          {risk.medium + risk.low}M
-                        </span>
-                      ) : null}
-                    </div>
+                    <ArrowUp className="h-3.5 w-3.5 text-[#F05032]" />
+                    <span>..</span>
                   </button>
-                );
-              })
-            ) : null}
+                ) : null}
+                {dirEntries.map((entry) =>
+                  entry.is_dir ? (
+                    <button
+                      key={entry.path}
+                      type="button"
+                      onClick={() => browseSubfolder(entry.path)}
+                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-zinc-300 hover:bg-[#13161F]"
+                    >
+                      <span className="flex min-w-0 items-center gap-2 font-mono text-xs">
+                        <Folder className="h-3.5 w-3.5 shrink-0 text-[#F05032]" />
+                        <span className="truncate">{entry.name}/</span>
+                      </span>
+                      {entry.is_git_repo ? (
+                        <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] text-emerald-400">
+                          git
+                        </span>
+                      ) : null}
+                    </button>
+                  ) : (
+                    <button
+                      key={entry.path}
+                      type="button"
+                      onClick={() => scanResult && loadFile(scanResult.workspace_path, entry.path)}
+                      className={`flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition ${
+                        filePreview && entry.path.endsWith(filePreview.file_path.replace(/\//g, '\\')) ||
+                        selectedFile === entry.name
+                          ? 'bg-[#171B25] text-white'
+                          : 'text-zinc-400 hover:bg-[#13161F] hover:text-zinc-200'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2 font-mono text-xs">
+                        <FileCode2 className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                        <span className="truncate">{entry.name}</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-zinc-600 tabular-nums">
+                        {entry.size > 1024 ? `${(entry.size / 1024).toFixed(1)}K` : `${entry.size}B`}
+                      </span>
+                    </button>
+                  ),
+                )}
+              </>
+            ) : (
+              <>
+                {scanResult && scanResult.telemetry.file_risk_map.length > 0 ? (
+                  scanResult.telemetry.file_risk_map.map((risk) => {
+                    const active = selectedFile === risk.file_path;
+                    return (
+                      <button
+                        key={risk.file_path}
+                        type="button"
+                        onClick={() => loadFile(scanResult.workspace_path, risk.file_path)}
+                        className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition ${
+                          active ? 'bg-[#171B25] text-white' : 'text-zinc-300 hover:bg-[#13161F]'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <FileCode2
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              risk.critical > 0
+                                ? 'text-red-400'
+                                : risk.high > 0
+                                  ? 'text-orange-400'
+                                  : 'text-yellow-300'
+                            }`}
+                          />
+                          <span className="truncate font-mono text-xs">{risk.file_path}</span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1 font-mono text-[10px] tabular-nums">
+                          {risk.critical > 0 ? (
+                            <span className="rounded bg-red-500/20 px-1.5 py-0.5 text-red-400">
+                              {risk.critical}C
+                            </span>
+                          ) : null}
+                          {risk.high > 0 ? (
+                            <span className="rounded bg-orange-500/20 px-1.5 py-0.5 text-orange-400">
+                              {risk.high}H
+                            </span>
+                          ) : null}
+                          {risk.medium + risk.low > 0 ? (
+                            <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-300">
+                              {risk.medium + risk.low}M
+                            </span>
+                          ) : null}
+                        </div>
+                      </button>
+                    );
+                  })
+                ) : null}
 
-            {/* Clean files in root directory */}
-            {dirEntries
-              .filter(
-                (e) =>
-                  !e.is_dir &&
-                  !scanResult?.telemetry.file_risk_map.some((r) => r.file_path === e.name),
-              )
-              .slice(0, 20)
-              .map((entry) => (
-                <button
-                  key={entry.path}
-                  type="button"
-                  onClick={() =>
-                    scanResult && loadFile(scanResult.workspace_path, entry.name)
-                  }
-                  className={`flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition ${
-                    selectedFile === entry.name
-                      ? 'bg-[#171B25] text-white'
-                      : 'text-zinc-500 hover:bg-[#13161F] hover:text-zinc-300'
-                  }`}
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-500/70" />
-                    <span className="truncate font-mono text-xs">{entry.name}</span>
-                  </div>
-                  <span className="font-mono text-[10px] text-emerald-500/70">clean</span>
-                </button>
-              ))}
+                {/* Clean files in current folder */}
+                {dirEntries
+                  .filter(
+                    (e) =>
+                      !e.is_dir &&
+                      !scanResult?.telemetry.file_risk_map.some((r) => r.file_path === e.name),
+                  )
+                  .slice(0, 20)
+                  .map((entry) => (
+                    <button
+                      key={entry.path}
+                      type="button"
+                      onClick={() =>
+                        scanResult && loadFile(scanResult.workspace_path, entry.path)
+                      }
+                      className={`flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition ${
+                        selectedFile === entry.name
+                          ? 'bg-[#171B25] text-white'
+                          : 'text-zinc-500 hover:bg-[#13161F] hover:text-zinc-300'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-500/70" />
+                        <span className="truncate font-mono text-xs">{entry.name}</span>
+                      </div>
+                      <span className="font-mono text-[10px] text-emerald-500/70">clean</span>
+                    </button>
+                  ))}
+              </>
+            )}
           </div>
         </div>
 
-        {/* Right Code Inspector with Inline Vulnerability Squiggles & Fix Patches */}
-        <div className="vg-panel flex max-h-[640px] flex-col overflow-hidden rounded-xl lg:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D212B] bg-[#0C0E13] px-4 py-2.5">
+        {/* Right Code Inspector with Multi-Tabs, Inline CWE & Apply-to-Disk Patching */}
+        <div className="vg-panel flex max-h-[660px] flex-col overflow-hidden rounded-xl lg:col-span-8">
+          {openTabs.length > 0 ? (
+            <div className="flex items-center gap-1 overflow-x-auto border-b border-[#1D212B] bg-[#090B0F] px-2 pt-1.5">
+              {openTabs.map((tab) => {
+                const isActive = selectedFile === tab;
+                const tabName = tab.split('/').pop() || tab;
+                return (
+                  <div
+                    key={tab}
+                    className={`group flex shrink-0 items-center gap-1.5 rounded-t-md border-t-2 px-2.5 py-1.5 font-mono text-[11px] transition ${
+                      isActive
+                        ? 'border-[#F05032] bg-[#0C0E13] text-white'
+                        : 'border-transparent text-zinc-500 hover:bg-[#11141C] hover:text-zinc-300'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => scanResult && loadFile(scanResult.workspace_path, tab)}
+                      className="max-w-[160px] truncate"
+                      title={tab}
+                    >
+                      {tabName}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => closeTab(tab)}
+                      aria-label={`Close ${tabName}`}
+                      className="rounded p-0.5 text-zinc-600 hover:bg-zinc-800 hover:text-zinc-200"
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D212B] bg-[#0C0E13] px-4 py-2">
             <div className="flex items-center gap-2 font-mono text-xs">
               <FileCode2 className="h-3.5 w-3.5 text-[#F05032]" />
               <span className="font-medium text-zinc-200">
@@ -448,29 +636,52 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
                           </p>
 
                           <div className="mt-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-2.5">
-                            <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="inline-flex items-center gap-1 font-sans text-[11px] font-medium text-emerald-400">
                                 <Sparkles className="h-3 w-3" />
                                 {f.recommendation}
                               </span>
                               {f.suggested_fix ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(f.suggested_fix || '');
-                                    setCopiedFixLine(lineNo);
-                                    pushToast('Secure patch copied to clipboard', 'info');
-                                    setTimeout(() => setCopiedFixLine(null), 1500);
-                                  }}
-                                  className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-500/30 bg-[#090A0E] px-2 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/15"
-                                >
-                                  {copiedFixLine === lineNo ? (
-                                    <Check className="h-3 w-3" />
-                                  ) : (
-                                    <Copy className="h-3 w-3" />
-                                  )}
-                                  <span>Copy patch</span>
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      patchingLine === lineNo || f.suggested_fix.includes('[REDACTED')
+                                    }
+                                    onClick={() =>
+                                      handleApplyPatchToDisk(lineNo, f.suggested_fix || '')
+                                    }
+                                    className="inline-flex shrink-0 items-center gap-1 rounded bg-[#F05032] px-2.5 py-0.5 font-sans text-[10px] font-semibold text-white transition hover:bg-[#DC4225] disabled:opacity-50"
+                                  >
+                                    <Wrench className="h-3 w-3" />
+                                    <span>
+                                      {patchingLine === lineNo
+                                        ? lang === 'ru'
+                                          ? 'Применение…'
+                                          : 'Patching…'
+                                        : lang === 'ru'
+                                          ? 'Применить в файл'
+                                          : 'Apply to disk'}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(f.suggested_fix || '');
+                                      setCopiedFixLine(lineNo);
+                                      pushToast('Secure patch copied to clipboard', 'info');
+                                      setTimeout(() => setCopiedFixLine(null), 1500);
+                                    }}
+                                    className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-500/30 bg-[#090A0E] px-2 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/15"
+                                  >
+                                    {copiedFixLine === lineNo ? (
+                                      <Check className="h-3 w-3" />
+                                    ) : (
+                                      <Copy className="h-3 w-3" />
+                                    )}
+                                    <span>Copy</span>
+                                  </button>
+                                </div>
                               ) : null}
                             </div>
                             {f.suggested_fix ? (

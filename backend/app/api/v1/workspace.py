@@ -84,6 +84,13 @@ class InstantAuditRequest(BaseModel):
     content: str = Field(..., max_length=250_000)
 
 
+class ApplyPatchRequest(BaseModel):
+    root_path: str = Field(..., min_length=1, max_length=1024)
+    file_path: str = Field(..., min_length=1, max_length=1024)
+    line_number: int = Field(..., ge=1)
+    replacement: str = Field(..., min_length=1, max_length=2000)
+
+
 @router.get("/presets")
 def get_workspace_presets(auth: AuthContext = Depends(get_auth_context)):
     """Return convenient local folders (demo-project, current workspace, sibling projects) for Desktop quick-open."""
@@ -350,5 +357,66 @@ def run_instant_code_sandbox_audit(
             "grade": grade,
             "masked_preview": "\n".join(masked_lines),
             "findings": [f.to_dict() for f in findings],
+        }
+    )
+
+
+@router.post("/apply-patch")
+def apply_security_patch_to_file(
+    payload: ApplyPatchRequest,
+    auth: AuthContext = Depends(get_auth_context),
+):
+    """Apply a recommended security fix line directly to a local workspace file and re-run live AST audit."""
+    _require_local_workspace_enabled()
+    require_scope(auth, "scans:write")
+
+    if "[REDACTED" in payload.replacement:
+        raise BadRequestError("Refusing to write redacted placeholder text into source file")
+
+    root = Path(payload.root_path).expanduser().resolve()
+    candidate = (
+        (root / payload.file_path).resolve()
+        if not Path(payload.file_path).is_absolute()
+        else Path(payload.file_path).resolve()
+    )
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise ForbiddenError("File path escapes workspace root", code="PATH_TRAVERSAL_BLOCKED") from exc
+
+    if not candidate.exists() or not candidate.is_file():
+        raise NotFoundError(f"File not found: {payload.file_path}")
+    if candidate.stat().st_size > 1_000_000:
+        raise BadRequestError("File exceeds 1 MB edit limit")
+
+    raw_text = candidate.read_text(encoding="utf-8", errors="replace")
+    lines = raw_text.splitlines()
+    idx = payload.line_number - 1
+    if idx < 0 or idx >= len(lines):
+        raise BadRequestError(f"Line {payload.line_number} is out of range (1..{len(lines)})")
+
+    existing_line = lines[idx]
+    leading_ws = existing_line[: len(existing_line) - len(existing_line.lstrip(" \t"))]
+    patch_body = payload.replacement.rstrip("\r\n")
+    if "\n" not in patch_body and not patch_body.startswith((" ", "\t")):
+        patch_body = f"{leading_ws}{patch_body.lstrip(' \t')}"
+    lines[idx] = patch_body
+
+    trailing_nl = "\n" if raw_text.endswith("\n") else ""
+    updated_text = "\n".join(lines) + trailing_nl
+    candidate.write_text(updated_text, encoding="utf-8")
+
+    rel = candidate.relative_to(root).as_posix()
+    masked_lines = [mask_secrets(line) for line in updated_text.splitlines()]
+    live_findings, _, ast_nodes = analyze_content_buffer(rel, updated_text)
+
+    return ok(
+        {
+            "file_path": rel,
+            "applied_line": payload.line_number,
+            "total_lines": len(masked_lines),
+            "ast_nodes": ast_nodes,
+            "lines": masked_lines,
+            "findings": [f.to_dict() for f in live_findings],
         }
     )

@@ -1,11 +1,29 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, shell } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
 
 let mainWindow = null;
+let tray = null;
 let backendProcess = null;
+let isQuitting = false;
+
+const ICON_PNG = path.join(__dirname, 'assets', 'icon.png');
+const ICON_ICO = path.join(__dirname, 'assets', 'icon.ico');
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
 
 function checkBackendAlive() {
   return new Promise((resolve) => {
@@ -45,21 +63,65 @@ async function ensureBackendDaemon() {
     },
   );
 
-  for (let i = 0; i < 25; i += 1) {
+  for (let i = 0; i < 32; i += 1) {
     await new Promise((r) => setTimeout(r, 250));
     if (await checkBackendAlive()) break;
   }
 }
 
+function sendCommand(cmd) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    mainWindow.webContents.send('vanguard:command', cmd);
+  }
+}
+
+function createTray() {
+  if (tray) return;
+  const imgPath = fs.existsSync(ICON_PNG) ? ICON_PNG : ICON_ICO;
+  if (!fs.existsSync(imgPath)) return;
+  const icon = nativeImage.createFromPath(imgPath).resize({ width: 16, height: 16 });
+  tray = new Tray(icon);
+  tray.setToolTip('Vanguard Studio — DevSecOps Desktop Workbench');
+  const menu = Menu.buildFromTemplate([
+    { label: 'Show Vanguard Studio', click: () => mainWindow && mainWindow.show() },
+    { label: 'Open Workspace Folder…', click: () => sendCommand('open-folder') },
+    { label: 'Open Live AST Sandbox', click: () => sendCommand('open-sandbox') },
+    { type: 'separator' },
+    {
+      label: 'Quit Vanguard Studio',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+  tray.setContextMenu(menu);
+  tray.on('double-click', () => {
+    if (mainWindow) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
+
 function createDesktopWindow() {
+  const windowIcon = fs.existsSync(ICON_ICO)
+    ? ICON_ICO
+    : fs.existsSync(ICON_PNG)
+      ? ICON_PNG
+      : undefined;
+
   mainWindow = new BrowserWindow({
     width: 1460,
     height: 920,
     minWidth: 1060,
     minHeight: 680,
+    show: false,
     frame: false,
     titleBarStyle: 'hidden',
-    backgroundColor: '#090A0D',
+    backgroundColor: '#08090C',
+    icon: windowIcon,
     title: 'Vanguard Studio — DevSecOps Workbench',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -67,6 +129,13 @@ function createDesktopWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -103,7 +172,10 @@ ipcMain.handle('vanguard:window-maximize', () => {
 });
 
 ipcMain.handle('vanguard:window-close', () => {
-  if (mainWindow) mainWindow.close();
+  if (mainWindow) {
+    isQuitting = true;
+    mainWindow.close();
+  }
 });
 
 ipcMain.handle('vanguard:pick-directory', async () => {
@@ -127,13 +199,27 @@ ipcMain.handle('vanguard:save-report', async (_event, { defaultName, content }) 
   return result.filePath;
 });
 
+ipcMain.handle('vanguard:reveal-path', (_event, targetPath) => {
+  if (targetPath && typeof targetPath === 'string' && fs.existsSync(targetPath)) {
+    shell.showItemInFolder(targetPath);
+    return true;
+  }
+  return false;
+});
+
 app.whenReady().then(async () => {
+  app.setAppUserModelId('security.vanguard.studio');
   await ensureBackendDaemon();
   createDesktopWindow();
+  createTray();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createDesktopWindow();
   });
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
 });
 
 app.on('window-all-closed', () => {
@@ -142,5 +228,7 @@ app.on('window-all-closed', () => {
       backendProcess.kill();
     } catch (_) {}
   }
-  if (process.platform !== 'darwin') app.quit();
+  if (process.platform !== 'darwin' || isQuitting) {
+    app.quit();
+  }
 });

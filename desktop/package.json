@@ -2,6 +2,7 @@
   "name": "vanguard-desktop",
   "productName": "Vanguard Studio",
   "version": "2.0.0",
+  "author": "Vanguard Security Team",
   "description": "Vanguard Native Desktop DevSecOps & Code Security Workbench",
   "main": "main.cjs",
   "scripts": {
@@ -17,19 +18,32 @@
   "build": {
     "appId": "security.vanguard.studio",
     "productName": "Vanguard Studio",
+    "electronDist": "node_modules/electron/dist",
     "files": [
       "main.cjs",
       "preload.cjs",
+      "assets/**/*",
       "../frontend/dist/**/*"
     ],
     "win": {
-      "target": ["portable", "nsis"]
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        "portable",
+        "nsis"
+      ]
     },
     "mac": {
-      "target": ["dmg"]
+      "icon": "assets/icon.png",
+      "target": [
+        "dmg"
+      ]
     },
     "linux": {
-      "target": ["AppImage"]
+      "icon": "assets/icon.png",
+      "target": [
+        "AppImage"
+      ]
     }
   }
 }

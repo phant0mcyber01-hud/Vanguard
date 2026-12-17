@@ -33,9 +33,16 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    local_desktop_regex = (
+        r"^(null|file://.*|https?://(localhost|127\.0\.0\.1)(:\d+)?)$"
+        if settings.APP_ENV == "development" or settings.ALLOW_LOCAL_WORKSPACE
+        else None
+    )
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
+        allow_origin_regex=local_desktop_regex,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

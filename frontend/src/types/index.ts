@@ -235,11 +235,18 @@ declare global {
     vanguardDesktop?: {
       isDesktop: boolean;
       platform: string;
+      versions?: {
+        electron: string;
+        chrome: string;
+        node: string;
+      };
       minimize: () => Promise<void>;
       toggleMaximize: () => Promise<boolean>;
       close: () => Promise<void>;
       pickDirectory: () => Promise<string | null>;
       saveReport: (defaultName: string, content: string) => Promise<string | false>;
+      revealInExplorer?: (targetPath: string) => Promise<boolean>;
+      onMenuCommand?: (callback: (command: string) => void) => () => void;
     };
   }
 }

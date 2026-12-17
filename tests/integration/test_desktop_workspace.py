@@ -70,3 +70,56 @@ def test_desktop_workspace_local_scan_masked_file_reader_and_instant_sandbox(cli
     html_rep = client.get(f"/api/v1/scans/{scan_id}/report?format=html", headers=headers)
     assert html_rep.status_code == 200
     assert "VANGUARD SECURITY AUDIT" in html_rep.json()["data"]["content"]["html"]
+
+
+def test_apply_workspace_patch_to_disk_and_guards(client, tmp_path):
+    token = register_and_login(client, "patcher@vanguard.dev", "PatchStrong123!")
+    headers = auth_headers(token)
+
+    sample = tmp_path / "service.py"
+    sample.write_text(
+        "import subprocess\n\ndef run(cmd):\n    return subprocess.run(cmd, shell=True)\n",
+        encoding="utf-8",
+    )
+
+    # Path traversal blocked
+    traversal = client.post(
+        "/api/v1/workspace/apply-patch",
+        headers=headers,
+        json={
+            "root_path": str(tmp_path),
+            "file_path": "../outside.py",
+            "line_number": 1,
+            "replacement": "x = 1",
+        },
+    )
+    assert traversal.status_code == 403
+
+    # Redacted placeholder blocked
+    redacted = client.post(
+        "/api/v1/workspace/apply-patch",
+        headers=headers,
+        json={
+            "root_path": str(tmp_path),
+            "file_path": "service.py",
+            "line_number": 4,
+            "replacement": "KEY = '[REDACTED_AWS_KEY]'",
+        },
+    )
+    assert redacted.status_code == 400
+
+    # Valid patch fixes finding and preserves indentation
+    patched = client.post(
+        "/api/v1/workspace/apply-patch",
+        headers=headers,
+        json={
+            "root_path": str(tmp_path),
+            "file_path": "service.py",
+            "line_number": 4,
+            "replacement": "return subprocess.run(cmd.split(), shell=False)",
+        },
+    )
+    assert patched.status_code == 200
+    data = patched.json()["data"]
+    assert data["lines"][3] == "    return subprocess.run(cmd.split(), shell=False)"
+    assert not any(f["rule_id"] == "python-ast-subprocess-shell" for f in data["findings"])
