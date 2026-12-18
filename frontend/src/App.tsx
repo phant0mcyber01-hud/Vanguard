@@ -51,6 +51,7 @@ function VanguardConsole() {
   const [navHistory, setNavHistory] = useState<NavSection[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
+  const [reportScanId, setReportScanId] = useState<string | null>(null);
   const [activeWorkspaceScan, setActiveWorkspaceScan] = useState<LocalScanResult | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -239,11 +240,22 @@ function VanguardConsole() {
       case 'projects':
         return <ProjectsPage onSelectProject={(projectId) => setSelectedProjectId(projectId)} />;
       case 'scans':
-        return <ScansPage lang={lang} onSelectScan={(scanId) => setSelectedScanId(scanId)} />;
+        return (
+          <ScansPage
+            lang={lang}
+            onSelectScan={(scanId) => setSelectedScanId(scanId)}
+            onOpenFullReport={(scanId) => {
+              setReportScanId(scanId);
+              setSelectedScanId(null);
+              setSelectedProjectId(null);
+              setSection('reports');
+            }}
+          />
+        );
       case 'findings':
         return <FindingsPage lang={lang} externalSearch={globalSearch} />;
       case 'reports':
-        return <ReportsPage lang={lang} />;
+        return <ReportsPage lang={lang} initialScanId={reportScanId} />;
       case 'settings':
         return <SettingsPage user={user} lang={lang} />;
     }

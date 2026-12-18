@@ -16,16 +16,18 @@ import type { Lang } from '../i18n/translations';
 import { SeverityBadge } from '../components/SeverityBadge';
 import { ScanStatusBadge } from '../components/StatusBadge';
 import { useToast } from '../components/Toast';
+import { formatProjectLabel } from '../utils/reportHelpers';
 
 interface ReportsPageProps {
   lang?: Lang;
+  initialScanId?: string | null;
 }
 
-export const ReportsPage: React.FC<ReportsPageProps> = ({ lang = 'ru' }) => {
+export const ReportsPage: React.FC<ReportsPageProps> = ({ lang = 'ru', initialScanId = null }) => {
   const { pushToast } = useToast();
   const [scans, setScans] = useState<Scan[]>([]);
   const [history, setHistory] = useState<ReportRecord[]>([]);
-  const [selectedScanId, setSelectedScanId] = useState('');
+  const [selectedScanId, setSelectedScanId] = useState(initialScanId || '');
   const [findings, setFindings] = useState<Finding[]>([]);
   const [loadingFindings, setLoadingFindings] = useState(false);
 
@@ -34,11 +36,17 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ lang = 'ru' }) => {
   const [rawPreview, setRawPreview] = useState<string | null>(null);
   const [exportingFmt, setExportingFmt] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (initialScanId) {
+      setSelectedScanId(initialScanId);
+    }
+  }, [initialScanId]);
+
   const loadList = async () => {
     const [scanList, reportList] = await Promise.all([api.listScans(), api.listReports()]);
     setScans(scanList);
     setHistory(reportList);
-    if (scanList.length > 0 && !selectedScanId) {
+    if (scanList.length > 0 && !selectedScanId && !initialScanId) {
       setSelectedScanId(scanList[0].id);
     }
   };
@@ -269,7 +277,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ lang = 'ru' }) => {
             ) : (
               scans.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.project_name || 'Project'} — #{s.id.slice(0, 8)} (
+                  {formatProjectLabel(s.project_name)} — #{s.id.slice(0, 8)} (
                   {new Date(s.started_at).toLocaleDateString()} · {s.total_findings}{' '}
                   {lang === 'ru' ? 'проблем' : 'issues'})
                 </option>
