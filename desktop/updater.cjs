@@ -292,21 +292,30 @@ function createUpdater(emitStatus, onBeforeInstall) {
   }
 
   async function launchInstaller(installerPath) {
+    setState({ status: 'installing', progress: 100 });
+
     if (typeof onBeforeInstall === 'function') {
       onBeforeInstall();
     }
 
     if (process.platform === 'win32' && /\.exe$/i.test(installerPath)) {
-      // Launch downloaded NSIS/portable installer detached and close running Vanguard Studio
-      const child = spawn(installerPath, [], {
+      // Wait briefly so embedded vanguard-backend.exe releases file handles before silent overwrite
+      await new Promise((resolve) => setTimeout(resolve, 350));
+
+      const isNsisSetup = /setup/i.test(path.basename(installerPath));
+      // /S = completely silent (no white NSIS wizard), --updated = preserve user data/dir, --force-run = auto-relaunch Vanguard Studio
+      const args = isNsisSetup ? ['/S', '--updated', '--force-run'] : [];
+
+      const child = spawn(installerPath, args, {
         detached: true,
         stdio: 'ignore',
         shell: false,
+        windowsHide: true,
       });
       child.unref();
       setTimeout(() => {
         app.quit();
-      }, 350);
+      }, 250);
       return state;
     }
 

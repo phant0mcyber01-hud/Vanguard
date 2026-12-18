@@ -234,7 +234,15 @@ export interface InstantAuditResult {
 }
 
 export interface DesktopUpdateState {
-  status: 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'downloaded' | 'error';
+  status:
+    | 'idle'
+    | 'checking'
+    | 'up-to-date'
+    | 'available'
+    | 'downloading'
+    | 'downloaded'
+    | 'installing'
+    | 'error';
   currentVersion: string;
   latestVersion: string | null;
   releaseNotes: string | null;

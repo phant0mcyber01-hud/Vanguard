@@ -266,6 +266,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, lang = 'ru' })
                 <span className="font-mono text-[#FF8A73] tabular-nums">
                   {lang === 'ru' ? 'Загрузка:' : 'Downloading:'} {updateState.progress}%
                 </span>
+              ) : updateState?.status === 'installing' ? (
+                <span className="font-sans text-[#FF8A73]">
+                  {lang === 'ru' ? 'Тихая установка и перезапуск…' : 'Silent install & restart…'}
+                </span>
               ) : updateState?.status === 'error' ? (
                 <span className="font-sans text-red-400">{updateState.error}</span>
               ) : null}

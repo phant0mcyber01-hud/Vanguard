@@ -22,7 +22,8 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   const active =
     update.status === 'available' ||
     update.status === 'downloading' ||
-    update.status === 'downloaded';
+    update.status === 'downloaded' ||
+    update.status === 'installing';
 
   if (!active || (dismissed && update.status === 'available')) return null;
 
@@ -41,17 +42,21 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
           </span>
           <div>
             <p className="text-xs font-semibold text-zinc-100">
-              {update.status === 'downloading'
+              {update.status === 'installing'
                 ? lang === 'ru'
-                  ? `Загрузка обновления v${update.latestVersion}…`
-                  : `Downloading v${update.latestVersion}…`
-                : update.status === 'downloaded'
+                  ? `Установка v${update.latestVersion} и перезапуск…`
+                  : `Installing v${update.latestVersion} & restarting…`
+                : update.status === 'downloading'
                   ? lang === 'ru'
-                    ? `Обновление v${update.latestVersion} готово`
-                    : `Update v${update.latestVersion} ready`
-                  : lang === 'ru'
-                    ? `Доступно обновление v${update.latestVersion}`
-                    : `Update v${update.latestVersion} available`}
+                    ? `Загрузка обновления v${update.latestVersion}…`
+                    : `Downloading v${update.latestVersion}…`
+                  : update.status === 'downloaded'
+                    ? lang === 'ru'
+                      ? `Обновление v${update.latestVersion} готово`
+                      : `Update v${update.latestVersion} ready`
+                    : lang === 'ru'
+                      ? `Доступно обновление v${update.latestVersion}`
+                      : `Update v${update.latestVersion} available`}
             </p>
             <p className="font-mono text-[10px] text-zinc-400">
               v{update.currentVersion} → v{update.latestVersion}
@@ -60,7 +65,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
           </div>
         </div>
 
-        {update.status !== 'downloading' ? (
+        {update.status !== 'downloading' && update.status !== 'installing' ? (
           <button
             type="button"
             onClick={onDismiss}
@@ -78,16 +83,24 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
         </p>
       ) : null}
 
-      {update.status === 'downloading' ? (
+      {update.status === 'downloading' || update.status === 'installing' ? (
         <div className="mt-3 space-y-1.5">
           <div className="h-1.5 overflow-hidden rounded-full bg-[#1C212E]">
             <div
-              className="h-full rounded-full bg-[#F05032] transition-all duration-200"
+              className={`h-full rounded-full bg-[#F05032] transition-all duration-200 ${
+                update.status === 'installing' ? 'animate-pulse' : ''
+              }`}
               style={{ width: `${Math.max(update.progress, 4)}%` }}
             />
           </div>
           <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400 tabular-nums">
-            <span>{update.assetName || 'installer'}</span>
+            <span>
+              {update.status === 'installing'
+                ? lang === 'ru'
+                  ? 'Фоновая установка без мастера…'
+                  : 'Silent background install…'
+                : update.assetName || 'installer'}
+            </span>
             <span>{update.progress}%</span>
           </div>
         </div>
