@@ -41,45 +41,86 @@ function checkBackendAlive() {
   });
 }
 
+function stopBackendProcess() {
+  if (!backendProcess) return;
+  const proc = backendProcess;
+  backendProcess = null;
+  try {
+    proc.kill();
+  } catch (_) {}
+}
+
 async function ensureBackendDaemon() {
   const alive = await checkBackendAlive();
   if (alive) return;
 
   const repoRoot = path.resolve(__dirname, '..');
-  const repoBackend = path.join(repoRoot, 'backend');
-  const resBackend = process.resourcesPath ? path.join(process.resourcesPath, 'backend') : '';
-  const backendDir = fs.existsSync(repoBackend) ? repoBackend : resBackend;
-  if (!backendDir || !fs.existsSync(backendDir)) return;
+  const binName = process.platform === 'win32' ? 'vanguard-backend.exe' : 'vanguard-backend';
+  const packagedBin = process.resourcesPath
+    ? path.join(process.resourcesPath, 'backend-bin', binName)
+    : '';
+  const localDevBin = path.join(__dirname, 'backend-bin', binName);
 
-  const winUvicorn = path.join(repoRoot, '.venv', 'Scripts', 'uvicorn.exe');
-  const nixUvicorn = path.join(repoRoot, '.venv', 'bin', 'uvicorn');
+  const env = {
+    ...process.env,
+    VANGUARD_HOST: '127.0.0.1',
+    VANGUARD_PORT: '8000',
+  };
 
-  let binary = process.platform === 'win32' ? 'python' : 'python3';
-  let args = ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000'];
+  let binary = null;
+  let args = [];
+  let cwd = repoRoot;
 
-  if (fs.existsSync(winUvicorn)) {
-    binary = winUvicorn;
-    args = ['app.main:app', '--host', '127.0.0.1', '--port', '8000'];
-  } else if (fs.existsSync(nixUvicorn)) {
-    binary = nixUvicorn;
-    args = ['app.main:app', '--host', '127.0.0.1', '--port', '8000'];
-  }
-
-  const env = { ...process.env };
-  if (backendDir === resBackend) {
+  if (packagedBin && fs.existsSync(packagedBin)) {
+    binary = packagedBin;
+    cwd = path.dirname(packagedBin);
     const dbPath = path.join(app.getPath('userData'), 'vanguard_desktop.db').replace(/\\/g, '/');
     env.DATABASE_URL = `sqlite:///${dbPath}`;
+  } else if (fs.existsSync(localDevBin) && !fs.existsSync(path.join(repoRoot, '.venv'))) {
+    binary = localDevBin;
+    cwd = path.dirname(localDevBin);
+    const dbPath = path.join(app.getPath('userData'), 'vanguard_desktop.db').replace(/\\/g, '/');
+    env.DATABASE_URL = `sqlite:///${dbPath}`;
+  } else {
+    const repoBackend = path.join(repoRoot, 'backend');
+    const resBackend = process.resourcesPath ? path.join(process.resourcesPath, 'backend') : '';
+    const backendDir = fs.existsSync(repoBackend) ? repoBackend : resBackend;
+    if (!backendDir || !fs.existsSync(backendDir)) return;
+
+    const winUvicorn = path.join(repoRoot, '.venv', 'Scripts', 'uvicorn.exe');
+    const nixUvicorn = path.join(repoRoot, '.venv', 'bin', 'uvicorn');
+
+    binary = process.platform === 'win32' ? 'python' : 'python3';
+    args = ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000'];
+
+    if (fs.existsSync(winUvicorn)) {
+      binary = winUvicorn;
+      args = ['app.main:app', '--host', '127.0.0.1', '--port', '8000'];
+    } else if (fs.existsSync(nixUvicorn)) {
+      binary = nixUvicorn;
+      args = ['app.main:app', '--host', '127.0.0.1', '--port', '8000'];
+    }
+
+    cwd = backendDir;
+    if (backendDir === resBackend) {
+      const dbPath = path.join(app.getPath('userData'), 'vanguard_desktop.db').replace(/\\/g, '/');
+      env.DATABASE_URL = `sqlite:///${dbPath}`;
+    }
   }
 
   backendProcess = spawn(binary, args, {
-    cwd: backendDir,
+    cwd,
     env,
     shell: false,
     stdio: 'ignore',
     windowsHide: true,
   });
 
-  for (let i = 0; i < 32; i += 1) {
+  backendProcess.on('exit', () => {
+    backendProcess = null;
+  });
+
+  for (let i = 0; i < 48; i += 1) {
     await new Promise((r) => setTimeout(r, 250));
     if (await checkBackendAlive()) break;
   }
@@ -260,11 +301,7 @@ app.whenReady().then(async () => {
     },
     () => {
       isQuitting = true;
-      if (backendProcess) {
-        try {
-          backendProcess.kill();
-        } catch (_) {}
-      }
+      stopBackendProcess();
     },
   );
 
@@ -288,14 +325,11 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => {
   isQuitting = true;
   if (updateInterval) clearInterval(updateInterval);
+  stopBackendProcess();
 });
 
 app.on('window-all-closed', () => {
-  if (backendProcess) {
-    try {
-      backendProcess.kill();
-    } catch (_) {}
-  }
+  stopBackendProcess();
   if (process.platform !== 'darwin' || isQuitting) {
     app.quit();
   }

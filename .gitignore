@@ -11,6 +11,9 @@ venv/
 node_modules/
 frontend/dist/
 desktop/dist/
+desktop/backend-bin/
+backend/.pyinstaller-work/
+backend/.pyinstaller-dist/
 scanner-core/target/
 
 # Local databases & runtime files

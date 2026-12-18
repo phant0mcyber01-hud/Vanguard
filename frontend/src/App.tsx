@@ -1,10 +1,11 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { api, getStoredToken, setStoredToken } from './api/client';
-import type { LocalScanResult, Project, User } from './types';
+import type { DesktopUpdateState, LocalScanResult, Project, User } from './types';
 import { Layout, type NavSection } from './components/Layout';
 import { ToastProvider } from './components/Toast';
 import { CommandPalette } from './components/CommandPalette';
 import { NewScanModal } from './components/NewScanModal';
+import { UpdateBanner } from './components/UpdateBanner';
 import { VanguardLogo } from './components/VanguardLogo';
 import { LandingAuthPage } from './pages/LandingAuthPage';
 import { getInitialLang, type Lang, persistLang } from './i18n/translations';
@@ -55,6 +56,21 @@ function VanguardConsole() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [newScanOpen, setNewScanOpen] = useState(false);
   const [cachedProjects, setCachedProjects] = useState<Project[]>([]);
+  const [authUpdateState, setAuthUpdateState] = useState<DesktopUpdateState | null>(null);
+  const [authUpdateDismissed, setAuthUpdateDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    window.vanguardDesktop?.getUpdateState?.().then((s) => {
+      if (s) setAuthUpdateState(s);
+    });
+    return window.vanguardDesktop?.onUpdateStatus?.((next) => {
+      setAuthUpdateState(next);
+      if (next.status === 'available' || next.status === 'downloading') {
+        setAuthUpdateDismissed(false);
+      }
+    });
+  }, [isDesktop]);
 
   const handleLangChange = (next: Lang) => {
     setLang(next);
@@ -157,11 +173,24 @@ function VanguardConsole() {
 
   if (!user) {
     return (
-      <LandingAuthPage
-        onAuthenticated={setUser}
-        lang={lang}
-        onLangChange={handleLangChange}
-      />
+      <>
+        <LandingAuthPage
+          onAuthenticated={setUser}
+          lang={lang}
+          onLangChange={handleLangChange}
+        />
+        {isDesktop ? (
+          <UpdateBanner
+            update={authUpdateState}
+            lang={lang}
+            dismissed={authUpdateDismissed}
+            onDismiss={() => setAuthUpdateDismissed(true)}
+            onInstall={() => {
+              window.vanguardDesktop?.installUpdate?.().catch(() => {});
+            }}
+          />
+        ) : null}
+      </>
     );
   }
 

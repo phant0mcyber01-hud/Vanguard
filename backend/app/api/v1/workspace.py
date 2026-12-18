@@ -7,6 +7,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Query
@@ -42,7 +43,14 @@ from app.services.scan_service import create_scan, submit_scan_results
 
 router = APIRouter(prefix="/workspace", tags=["desktop-workspace"])
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
+def _resolve_repo_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path.home()
+    resolved = Path(__file__).resolve()
+    return resolved.parents[4] if len(resolved.parents) > 4 else resolved.parent
+
+
+REPO_ROOT = _resolve_repo_root()
 VANGUARD_HOME = Path.home() / ".vanguard"
 CLONED_REPOS_DIR = VANGUARD_HOME / "repos"
 EMPTY_HOOKS_DIR = VANGUARD_HOME / "empty-hooks"
@@ -194,26 +202,27 @@ def get_workspace_presets(auth: AuthContext = Depends(get_auth_context)):
     except OSError:
         pass
 
-    try:
-        parent = REPO_ROOT.parent
-        if parent.is_dir():
-            for child in sorted(parent.iterdir()):
-                if (
-                    child.is_dir()
-                    and not child.name.startswith(".")
-                    and "demo" not in child.name.lower()
-                ):
-                    presets.append(
-                        {
-                            "label": child.name,
-                            "path": str(child),
-                            "kind": "local-repo",
-                        }
-                    )
-                if len(presets) >= 9:
-                    break
-    except OSError:
-        pass
+    if not getattr(sys, "frozen", False):
+        try:
+            parent = REPO_ROOT.parent
+            if parent.is_dir():
+                for child in sorted(parent.iterdir()):
+                    if (
+                        child.is_dir()
+                        and not child.name.startswith(".")
+                        and "demo" not in child.name.lower()
+                    ):
+                        presets.append(
+                            {
+                                "label": child.name,
+                                "path": str(child),
+                                "kind": "local-repo",
+                            }
+                        )
+                    if len(presets) >= 9:
+                        break
+        except OSError:
+            pass
 
     default_root = presets[0]["path"] if presets else str(Path.home())
     return ok({"default_root": default_root, "presets": presets})

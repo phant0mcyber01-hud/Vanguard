@@ -1,7 +1,7 @@
 {
   "name": "vanguard-desktop",
   "productName": "Vanguard Studio",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "author": "Vanguard Security Team <security@vanguard.dev>",
   "homepage": "https://github.com/phant0mcyber01-hud/Vanguard",
   "description": "Cross-platform native desktop workbench for code and repository security auditing (Windows, macOS, Linux)",
@@ -50,20 +50,11 @@
     },
     "extraResources": [
       {
-        "from": "../backend",
-        "to": "backend",
+        "from": "backend-bin",
+        "to": "backend-bin",
         "filter": [
-          "**/*",
-          "!__pycache__/**",
-          "!**/__pycache__/**",
-          "!*.db",
-          "!*.sqlite*",
-          "!.pytest_cache/**"
+          "**/*"
         ]
-      },
-      {
-        "from": "../demo-project",
-        "to": "demo-project"
       }
     ],
     "win": {
@@ -92,8 +83,7 @@
         {
           "target": "dmg",
           "arch": [
-            "arm64",
-            "x64"
+            "arm64"
           ]
         }
       ]
