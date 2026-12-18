@@ -8,6 +8,7 @@ const GITHUB_OWNER = 'phant0mcyber01-hud';
 const GITHUB_REPO = 'Vanguard';
 const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 const RELEASES_PAGE = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
+const RELEASES_LATEST_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 
 function parseSemver(raw) {
   const clean = String(raw || '')
@@ -28,23 +29,32 @@ function isVersionNewer(candidate, current) {
   return false;
 }
 
-function fetchJson(url) {
+function fetchText(url, { followRedirects = true, accept = '*/*' } = {}, redirects = 0) {
   return new Promise((resolve, reject) => {
+    if (redirects > 6) {
+      reject(new Error('Too many redirects'));
+      return;
+    }
     const req = https.get(
       url,
       {
         headers: {
-          'User-Agent': `VanguardStudio/${app.getVersion()}`,
-          Accept: 'application/vnd.github+json',
+          'User-Agent': `VanguardStudio/${app ? app.getVersion() : '2.2.5'}`,
+          Accept: accept,
         },
         timeout: 12000,
       },
       (res) => {
-        if (res.statusCode === 301 || res.statusCode === 302) {
-          if (res.headers.location) {
-            fetchJson(res.headers.location).then(resolve).catch(reject);
-            return;
-          }
+        const status = res.statusCode || 0;
+        if (followRedirects && [301, 302, 303, 307, 308].includes(status) && res.headers.location) {
+          res.resume();
+          const nextUrl = res.headers.location.startsWith('http')
+            ? res.headers.location
+            : new URL(res.headers.location, url).toString();
+          fetchText(nextUrl, { followRedirects, accept }, redirects + 1)
+            .then(resolve)
+            .catch(reject);
+          return;
         }
         let body = '';
         res.setEncoding('utf8');
@@ -52,19 +62,12 @@ function fetchJson(url) {
           body += chunk;
         });
         res.on('end', () => {
-          if (res.statusCode === 404) {
-            resolve(null);
-            return;
-          }
-          if (!res.statusCode || res.statusCode >= 400) {
-            reject(new Error(`GitHub API HTTP ${res.statusCode}`));
-            return;
-          }
-          try {
-            resolve(JSON.parse(body));
-          } catch (err) {
-            reject(err);
-          }
+          resolve({
+            status,
+            url,
+            location: res.headers.location || null,
+            body,
+          });
         });
       },
     );
@@ -73,6 +76,81 @@ function fetchJson(url) {
       req.destroy(new Error('Update check timed out'));
     });
   });
+}
+
+async function fetchJson(url) {
+  const res = await fetchText(url, {
+    followRedirects: true,
+    accept: 'application/vnd.github+json',
+  });
+  if (res.status === 404) return null;
+  if (!res.status || res.status >= 400) {
+    throw new Error(`GitHub API HTTP ${res.status}`);
+  }
+  return JSON.parse(res.body);
+}
+
+async function fetchLatestReleaseWithoutApiLimit() {
+  // 1) Resolve /releases/latest redirect to /releases/tag/vX.Y.Z (zero API rate limits)
+  const latestRes = await fetchText(RELEASES_LATEST_URL, { followRedirects: false });
+  const loc = latestRes.location || '';
+  const tagMatch = loc.match(/\/releases\/tag\/([^/?#]+)/i);
+  if (!tagMatch) {
+    return null;
+  }
+  const tagName = decodeURIComponent(tagMatch[1]);
+  const htmlUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tag/${encodeURIComponent(tagName)}`;
+
+  // 2) Fetch exact downloadable asset list from expanded_assets HTML (also zero API rate limits)
+  const assetsUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/expanded_assets/${encodeURIComponent(tagName)}`;
+  const assetsRes = await fetchText(assetsUrl, { followRedirects: true });
+  const assets = [];
+  if (assetsRes.status === 200 && assetsRes.body) {
+    const escapedTag = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`releases/download/${escapedTag}/([^<>?\\s"']+)`, 'g');
+    const seen = new Set();
+    let m;
+    while ((m = re.exec(assetsRes.body)) !== null) {
+      const encodedName = m[1];
+      const name = decodeURIComponent(encodedName);
+      if (seen.has(name)) continue;
+      seen.add(name);
+      assets.push({
+        name,
+        browser_download_url: `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/${encodeURIComponent(tagName)}/${encodedName}`,
+        size: 0,
+      });
+    }
+  }
+
+  // 3) Best-effort read byte size from latest*.yml (still zero API rate limits)
+  const ymlName =
+    process.platform === 'darwin'
+      ? 'latest-mac.yml'
+      : process.platform === 'linux'
+        ? 'latest-linux.yml'
+        : 'latest.yml';
+  try {
+    const ymlUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/${encodeURIComponent(tagName)}/${ymlName}`;
+    const ymlRes = await fetchText(ymlUrl, { followRedirects: true });
+    if (ymlRes.status === 200 && ymlRes.body) {
+      const sizeMatch = ymlRes.body.match(/size:\s*(\d+)/);
+      if (sizeMatch) {
+        const parsedSize = parseInt(sizeMatch[1], 10) || 0;
+        const picked = pickPlatformAsset(assets);
+        if (picked && parsedSize > 0) {
+          picked.size = parsedSize;
+        }
+      }
+    }
+  } catch (_) {}
+
+  return {
+    tag_name: tagName,
+    html_url: htmlUrl,
+    body: null,
+    assets,
+  };
 }
 
 function pickPlatformAsset(assets) {
@@ -205,7 +283,11 @@ function createUpdater(emitStatus, onBeforeInstall) {
     setState({ status: 'checking', error: null });
 
     try {
-      const release = await fetchJson(RELEASES_API);
+      // Primary: direct GitHub Releases redirect + expanded_assets (never hits API 403 rate limits)
+      let release = await fetchLatestReleaseWithoutApiLimit();
+      if (!release || !release.tag_name) {
+        release = await fetchJson(RELEASES_API);
+      }
       const checkedAt = new Date().toISOString();
 
       if (!release || !release.tag_name) {
@@ -339,4 +421,10 @@ function createUpdater(emitStatus, onBeforeInstall) {
   };
 }
 
-module.exports = { createUpdater, parseSemver, isVersionNewer };
+module.exports = {
+  createUpdater,
+  parseSemver,
+  isVersionNewer,
+  fetchLatestReleaseWithoutApiLimit,
+  pickPlatformAsset,
+};
