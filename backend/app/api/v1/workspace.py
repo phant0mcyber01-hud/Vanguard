@@ -176,6 +176,48 @@ class ApplyPatchRequest(BaseModel):
     replacement: str = Field(..., min_length=1, max_length=2000)
 
 
+class SaveFileRequest(BaseModel):
+    root_path: str = Field(..., min_length=1, max_length=1024)
+    file_path: str = Field(..., min_length=1, max_length=1024)
+    content: str = Field(..., max_length=2_000_000)
+
+
+class CreateEntryRequest(BaseModel):
+    root_path: str = Field(..., min_length=1, max_length=1024)
+    relative_path: str = Field(..., min_length=1, max_length=512)
+    is_dir: bool = False
+    content: str = Field(default="", max_length=250_000)
+
+
+class RenameEntryRequest(BaseModel):
+    root_path: str = Field(..., min_length=1, max_length=1024)
+    old_path: str = Field(..., min_length=1, max_length=512)
+    new_path: str = Field(..., min_length=1, max_length=512)
+
+
+class SearchWorkspaceRequest(BaseModel):
+    root_path: str = Field(..., min_length=1, max_length=1024)
+    query: str = Field(..., min_length=1, max_length=200)
+    case_sensitive: bool = False
+    max_results: int = Field(default=120, ge=1, le=300)
+
+
+def _resolve_inside_root(root_path: str, target_path: str) -> tuple[Path, Path]:
+    root = Path(root_path).expanduser().resolve()
+    if not root.exists() or not root.is_dir():
+        raise NotFoundError(f"Workspace directory not found: {root}")
+    candidate = (
+        (root / target_path).resolve()
+        if not Path(target_path).is_absolute()
+        else Path(target_path).resolve()
+    )
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise ForbiddenError("File path escapes workspace root", code="PATH_TRAVERSAL_BLOCKED") from exc
+    return root, candidate
+
+
 @router.get("/presets")
 def get_workspace_presets(auth: AuthContext = Depends(get_auth_context)):
     """Return real local repositories and previously cloned Git repositories for quick selection."""
@@ -284,25 +326,19 @@ def browse_local_filesystem(
 def read_masked_workspace_file(
     root_path: str = Query(..., max_length=1024),
     file_path: str = Query(..., max_length=1024),
+    raw: bool = Query(default=False),
     auth: AuthContext = Depends(get_auth_context),
 ):
-    """Read a source file for the Desktop IDE Code Inspector with automatic line-level secret redaction."""
+    """Read a source file for the Desktop IDE Code Inspector (masked by default; raw=true enables local editing)."""
     _require_local_workspace_enabled()
     require_scope(auth, "projects:read")
 
-    root = Path(root_path).expanduser().resolve()
-    candidate = (root / file_path).resolve() if not Path(file_path).is_absolute() else Path(file_path).resolve()
-
-    # Path traversal guard: candidate must reside within root
-    try:
-        candidate.relative_to(root)
-    except ValueError as exc:
-        raise ForbiddenError("File path escapes workspace root", code="PATH_TRAVERSAL_BLOCKED") from exc
+    root, candidate = _resolve_inside_root(root_path, file_path)
 
     if not candidate.exists() or not candidate.is_file():
         raise NotFoundError(f"File not found: {file_path}")
-    if candidate.stat().st_size > 1_000_000:
-        raise BadRequestError("File exceeds 1 MB preview limit")
+    if candidate.stat().st_size > 2_000_000:
+        raise BadRequestError("File exceeds 2 MB editor limit")
 
     raw_text = candidate.read_text(encoding="utf-8", errors="replace")
     masked_lines = [mask_secrets(line) for line in raw_text.splitlines()]
@@ -310,6 +346,45 @@ def read_masked_workspace_file(
 
     # Also run instant live analysis on this file so inline IDE squiggles are always exact
     live_findings, _, ast_nodes = analyze_content_buffer(rel, raw_text)
+    score, grade = compute_security_posture(live_findings)
+
+    payload: dict = {
+        "file_path": rel,
+        "total_lines": len(masked_lines),
+        "ast_nodes": ast_nodes,
+        "lines": masked_lines,
+        "findings": [f.to_dict() for f in live_findings],
+        "security_score": score,
+        "grade": grade,
+    }
+    if raw:
+        payload["content"] = raw_text
+    return ok(payload)
+
+
+@router.put("/file")
+def save_workspace_file(
+    payload: SaveFileRequest,
+    auth: AuthContext = Depends(get_auth_context),
+):
+    """Save edited file content directly inside the local workspace and run instant live security re-audit."""
+    _require_local_workspace_enabled()
+    require_scope(auth, "scans:write")
+
+    root, candidate = _resolve_inside_root(payload.root_path, payload.file_path)
+    if candidate == root:
+        raise BadRequestError("Cannot overwrite workspace root directory")
+    if candidate.exists() and candidate.is_dir():
+        raise BadRequestError("Target path is a directory")
+
+    candidate.parent.mkdir(parents=True, exist_ok=True)
+    # Normalize line endings cleanly only if writing UTF-8
+    candidate.write_text(payload.content, encoding="utf-8", newline="")
+
+    rel = candidate.relative_to(root).as_posix()
+    masked_lines = [mask_secrets(line) for line in payload.content.splitlines()]
+    live_findings, _, ast_nodes = analyze_content_buffer(rel, payload.content)
+    score, grade = compute_security_posture(live_findings)
 
     return ok(
         {
@@ -317,7 +392,165 @@ def read_masked_workspace_file(
             "total_lines": len(masked_lines),
             "ast_nodes": ast_nodes,
             "lines": masked_lines,
+            "content": payload.content,
             "findings": [f.to_dict() for f in live_findings],
+            "security_score": score,
+            "grade": grade,
+            "saved": True,
+        }
+    )
+
+
+@router.post("/entry")
+def create_workspace_entry(
+    payload: CreateEntryRequest,
+    auth: AuthContext = Depends(get_auth_context),
+):
+    """Create a new file or folder safely inside the local workspace."""
+    _require_local_workspace_enabled()
+    require_scope(auth, "scans:write")
+
+    rel_clean = payload.relative_path.strip().lstrip("/\\")
+    if not rel_clean:
+        raise BadRequestError("Path cannot be empty")
+    root, candidate = _resolve_inside_root(payload.root_path, rel_clean)
+    if candidate == root:
+        raise BadRequestError("Invalid target path")
+    if candidate.exists():
+        raise BadRequestError(f"Already exists: {rel_clean}")
+
+    if payload.is_dir:
+        candidate.mkdir(parents=True, exist_ok=False)
+    else:
+        candidate.parent.mkdir(parents=True, exist_ok=True)
+        candidate.write_text(payload.content, encoding="utf-8")
+
+    return ok(
+        {
+            "name": candidate.name,
+            "path": str(candidate),
+            "relative_path": candidate.relative_to(root).as_posix(),
+            "is_dir": payload.is_dir,
+        }
+    )
+
+
+@router.post("/entry/rename")
+def rename_workspace_entry(
+    payload: RenameEntryRequest,
+    auth: AuthContext = Depends(get_auth_context),
+):
+    """Rename or move a file or folder safely inside the local workspace."""
+    _require_local_workspace_enabled()
+    require_scope(auth, "scans:write")
+
+    root, old_target = _resolve_inside_root(payload.root_path, payload.old_path.strip())
+    _, new_target = _resolve_inside_root(payload.root_path, payload.new_path.strip().lstrip("/\\"))
+    if old_target == root or new_target == root:
+        raise BadRequestError("Cannot rename workspace root directory")
+    if not old_target.exists():
+        raise NotFoundError(f"Path not found: {payload.old_path}")
+    if new_target.exists():
+        raise BadRequestError(f"Target already exists: {payload.new_path}")
+
+    new_target.parent.mkdir(parents=True, exist_ok=True)
+    old_target.rename(new_target)
+
+    return ok(
+        {
+            "old_path": old_target.relative_to(root).as_posix(),
+            "new_path": new_target.relative_to(root).as_posix(),
+            "name": new_target.name,
+        }
+    )
+
+
+@router.delete("/entry")
+def delete_workspace_entry(
+    root_path: str = Query(..., max_length=1024),
+    relative_path: str = Query(..., max_length=512),
+    auth: AuthContext = Depends(get_auth_context),
+):
+    """Delete a file or directory safely inside the local workspace."""
+    _require_local_workspace_enabled()
+    require_scope(auth, "scans:write")
+
+    root, target = _resolve_inside_root(root_path, relative_path.strip())
+    if target == root:
+        raise BadRequestError("Refusing to delete workspace root directory")
+    if not target.exists():
+        raise NotFoundError(f"Path not found: {relative_path}")
+
+    rel = target.relative_to(root).as_posix()
+    if target.is_dir():
+        shutil.rmtree(target, onerror=_remove_readonly)
+    else:
+        target.unlink()
+
+    return ok({"deleted": True, "relative_path": rel})
+
+
+@router.post("/search")
+def search_workspace_files(
+    payload: SearchWorkspaceRequest,
+    auth: AuthContext = Depends(get_auth_context),
+):
+    """Fast project-wide text search across workspace source files (skips ignored dirs & binaries)."""
+    _require_local_workspace_enabled()
+    require_scope(auth, "projects:read")
+
+    root = Path(payload.root_path).expanduser().resolve()
+    if not root.exists() or not root.is_dir():
+        raise NotFoundError(f"Directory not found: {root}")
+
+    needle = payload.query if payload.case_sensitive else payload.query.lower()
+    matches: list[dict] = []
+    files_searched = 0
+
+    for current_dir, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in sorted(dirnames) if d not in IGNORED_DIRS]
+        for fname in sorted(filenames):
+            fpath = Path(current_dir) / fname
+            is_docker = fname.lower() == "dockerfile"
+            if not is_docker and fpath.suffix.lower() not in TEXT_EXTENSIONS:
+                continue
+            try:
+                if fpath.stat().st_size > 1_000_000:
+                    continue
+                text = fpath.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+
+            files_searched += 1
+            rel = fpath.relative_to(root).as_posix()
+            for lineno, line in enumerate(text.splitlines(), start=1):
+                hay = line if payload.case_sensitive else line.lower()
+                col = hay.find(needle)
+                if col != -1:
+                    matches.append(
+                        {
+                            "file_path": rel,
+                            "line": lineno,
+                            "column": col + 1,
+                            "preview": mask_secrets(line.strip())[:180],
+                        }
+                    )
+                    if len(matches) >= payload.max_results:
+                        return ok(
+                            {
+                                "query": payload.query,
+                                "matches": matches,
+                                "files_searched": files_searched,
+                                "truncated": True,
+                            }
+                        )
+
+    return ok(
+        {
+            "query": payload.query,
+            "matches": matches,
+            "files_searched": files_searched,
+            "truncated": False,
         }
     )
 

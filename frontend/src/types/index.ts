@@ -194,7 +194,25 @@ export interface WorkspaceFilePreview {
   total_lines: number;
   ast_nodes: number;
   lines: string[];
+  content?: string;
   findings: RichInlineFinding[];
+  security_score?: number;
+  grade?: string;
+  saved?: boolean;
+}
+
+export interface WorkspaceSearchMatch {
+  file_path: string;
+  line: number;
+  column: number;
+  preview: string;
+}
+
+export interface WorkspaceSearchResult {
+  query: string;
+  matches: WorkspaceSearchMatch[];
+  files_searched: number;
+  truncated: boolean;
 }
 
 export interface FileRiskEntry {

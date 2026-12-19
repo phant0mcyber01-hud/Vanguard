@@ -246,6 +246,57 @@
   -webkit-app-region: no-drag;
 }
 
+/* Monaco inline security risk indicators */
+.vg-monaco-line-crit {
+  background-color: rgba(239, 68, 68, 0.11);
+  border-left: 2px solid #ef4444;
+}
+
+.vg-monaco-line-high {
+  background-color: rgba(249, 115, 22, 0.1);
+  border-left: 2px solid #f97316;
+}
+
+.vg-monaco-line-med {
+  background-color: rgba(245, 158, 11, 0.08);
+  border-left: 2px solid #f59e0b;
+}
+
+.vg-monaco-line-low {
+  background-color: rgba(59, 130, 246, 0.07);
+  border-left: 2px solid #3b82f6;
+}
+
+.vg-monaco-glyph-crit::before,
+.vg-monaco-glyph-high::before,
+.vg-monaco-glyph-med::before,
+.vg-monaco-glyph-low::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  margin-left: 6px;
+  margin-top: 7px;
+}
+
+.vg-monaco-glyph-crit::before {
+  background-color: #ef4444;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.7);
+}
+
+.vg-monaco-glyph-high::before {
+  background-color: #f97316;
+}
+
+.vg-monaco-glyph-med::before {
+  background-color: #f59e0b;
+}
+
+.vg-monaco-glyph-low::before {
+  background-color: #3b82f6;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

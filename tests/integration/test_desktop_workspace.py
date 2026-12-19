@@ -160,3 +160,108 @@ def test_git_repository_url_validation_and_ssrf_protection(client):
             json={"repo_url": unsafe_url},
         )
         assert res.status_code == 400
+
+
+def test_ide_file_crud_save_search_and_traversal_guards(client, tmp_path):
+    token = register_and_login(client, "ide@vanguard.dev", "IdeEditorStrong123!")
+    headers = auth_headers(token)
+
+    # Create folder & file
+    mk_dir = client.post(
+        "/api/v1/workspace/entry",
+        headers=headers,
+        json={"root_path": str(tmp_path), "relative_path": "src", "is_dir": True},
+    )
+    assert mk_dir.status_code == 200
+
+    mk_file = client.post(
+        "/api/v1/workspace/entry",
+        headers=headers,
+        json={
+            "root_path": str(tmp_path),
+            "relative_path": "src/main.py",
+            "is_dir": False,
+            "content": "def run(x):\n    return eval(x)\n",
+        },
+    )
+    assert mk_file.status_code == 200
+
+    # Read raw for editor
+    raw_res = client.get(
+        "/api/v1/workspace/file",
+        params={"root_path": str(tmp_path), "file_path": "src/main.py", "raw": "true"},
+        headers=headers,
+    )
+    assert raw_res.status_code == 200
+    assert "eval(x)" in raw_res.json()["data"]["content"]
+    assert len(raw_res.json()["data"]["findings"]) >= 1
+
+    # Save fixed code & confirm live audit clears vulnerability
+    save_res = client.put(
+        "/api/v1/workspace/file",
+        headers=headers,
+        json={
+            "root_path": str(tmp_path),
+            "file_path": "src/main.py",
+            "content": "import ast\n\ndef run(x):\n    return ast.literal_eval(x)\n",
+        },
+    )
+    assert save_res.status_code == 200
+    assert save_res.json()["data"]["saved"] is True
+    assert len(save_res.json()["data"]["findings"]) == 0
+
+    # Search across workspace
+    search_res = client.post(
+        "/api/v1/workspace/search",
+        headers=headers,
+        json={"root_path": str(tmp_path), "query": "literal_eval"},
+    )
+    assert search_res.status_code == 200
+    matches = search_res.json()["data"]["matches"]
+    assert len(matches) == 1
+    assert matches[0]["file_path"] == "src/main.py"
+    assert matches[0]["line"] == 4
+
+    # Rename file
+    ren_res = client.post(
+        "/api/v1/workspace/entry/rename",
+        headers=headers,
+        json={"root_path": str(tmp_path), "old_path": "src/main.py", "new_path": "src/app.py"},
+    )
+    assert ren_res.status_code == 200
+    assert (tmp_path / "src" / "app.py").exists()
+
+    # Path traversal guards on save, create, rename, delete
+    assert (
+        client.put(
+            "/api/v1/workspace/file",
+            headers=headers,
+            json={"root_path": str(tmp_path), "file_path": "../evil.py", "content": "x=1"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/v1/workspace/entry",
+            headers=headers,
+            json={"root_path": str(tmp_path), "relative_path": "../evil.py"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(
+            "/api/v1/workspace/entry",
+            params={"root_path": str(tmp_path), "relative_path": "../evil.py"},
+            headers=headers,
+        ).status_code
+        == 403
+    )
+
+    # Delete file
+    del_res = client.delete(
+        "/api/v1/workspace/entry",
+        params={"root_path": str(tmp_path), "relative_path": "src/app.py"},
+        headers=headers,
+    )
+    assert del_res.status_code == 200
+    assert not (tmp_path / "src" / "app.py").exists()

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUp,
@@ -11,29 +11,44 @@ import {
   Eye,
   EyeOff,
   FileCode2,
+  FilePlus2,
   Folder,
   FolderOpen,
+  FolderPlus,
   GitBranch,
   Globe,
   HardDrive,
   Lock,
+  Pencil,
   Play,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Search,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Wrench,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
   LocalScanResult,
+  RichInlineFinding,
   WorkspaceEntry,
   WorkspaceFilePreview,
   WorkspacePreset,
+  WorkspaceSearchMatch,
 } from '../types';
 import type { Lang } from '../i18n/translations';
 import { SeverityBadge } from '../components/SeverityBadge';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
+
+// Lazy-load Monaco Editor so initial app startup remains instant
+const VanguardCodeEditor = lazy(() =>
+  import('../components/VanguardCodeEditor').then((m) => ({ default: m.VanguardCodeEditor })),
+);
 
 interface WorkspaceStudioPageProps {
   lang: Lang;
@@ -61,7 +76,7 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
   const [scanResult, setScanResult] = useState<LocalScanResult | null>(initialScanResult || null);
 
   const [dirEntries, setDirEntries] = useState<WorkspaceEntry[]>([]);
-  const [explorerMode, setExplorerMode] = useState<'risk' | 'files'>('risk');
+  const [explorerMode, setExplorerMode] = useState<'risk' | 'files' | 'search'>('risk');
   const [explorerPath, setExplorerPath] = useState('');
   const [explorerParent, setExplorerParent] = useState<string | null>(null);
   const [openTabs, setOpenTabs] = useState<string[]>([]);
@@ -71,6 +86,24 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
   const [copiedFixLine, setCopiedFixLine] = useState<number | null>(null);
   const [patchingLine, setPatchingLine] = useState<number | null>(null);
   const [problemsExpanded, setProblemsExpanded] = useState(true);
+  const [problemsTab, setProblemsTab] = useState<'file' | 'project'>('file');
+
+  // Real IDE editor buffer & dirty state per file
+  const [draftsByFile, setDraftsByFile] = useState<Record<string, string>>({});
+  const [savedByFile, setSavedByFile] = useState<Record<string, string>>({});
+  const [liveFindings, setLiveFindings] = useState<RichInlineFinding[]>([]);
+  const [auditingLive, setAuditingLive] = useState(false);
+  const [savingFile, setSavingFile] = useState(false);
+  const [cursorPos, setCursorPos] = useState<{ line: number; column: number }>({ line: 1, column: 1 });
+  const [focusTarget, setFocusTarget] = useState<{ line: number; token: number } | null>(null);
+  const auditTimerRef = useRef<number | null>(null);
+
+  // Project-wide search state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<WorkspaceSearchMatch[] | null>(null);
+  const [searchMeta, setSearchMeta] = useState<{ files: number; truncated: boolean } | null>(null);
 
   // Fallback Directory Picker Modal
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -78,20 +111,95 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
   const [browserParent, setBrowserParent] = useState<string | null>(null);
   const [browserItems, setBrowserItems] = useState<WorkspaceEntry[]>([]);
 
-  const loadFile = async (rootPath: string, relFile: string) => {
+  const isFileDirty = (relFile: string) =>
+    Object.prototype.hasOwnProperty.call(draftsByFile, relFile) &&
+    draftsByFile[relFile] !== savedByFile[relFile];
+
+  const activeContent =
+    selectedFile && Object.prototype.hasOwnProperty.call(draftsByFile, selectedFile)
+      ? draftsByFile[selectedFile]
+      : (filePreview?.content ?? filePreview?.lines.join('\n') ?? '');
+
+  const loadFile = async (rootPath: string, relFile: string, jumpLine?: number) => {
     setLoadingFile(true);
     try {
-      const preview = await api.readWorkspaceFile(rootPath, relFile);
+      const preview = await api.readWorkspaceFile(rootPath, relFile, true);
+      const textContent = preview.content ?? preview.lines.join('\n');
       setSelectedFile(preview.file_path);
       setOpenTabs((prev) =>
-        prev.includes(preview.file_path) ? prev : [...prev.slice(-7), preview.file_path],
+        prev.includes(preview.file_path) ? prev : [...prev.slice(-11), preview.file_path],
+      );
+      setSavedByFile((prev) => ({ ...prev, [preview.file_path]: textContent }));
+      setDraftsByFile((prev) =>
+        Object.prototype.hasOwnProperty.call(prev, preview.file_path)
+          ? prev
+          : { ...prev, [preview.file_path]: textContent },
       );
       setFilePreview(preview);
+      setLiveFindings(preview.findings);
+      if (jumpLine && jumpLine > 0) {
+        setFocusTarget({ line: jumpLine, token: Date.now() });
+      }
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Unable to read file', 'error');
     } finally {
       setLoadingFile(false);
     }
+  };
+
+  const handleEditorChange = (nextValue: string) => {
+    if (!selectedFile) return;
+    const currentPath = selectedFile;
+    setDraftsByFile((prev) => ({ ...prev, [currentPath]: nextValue }));
+
+    // Debounced live AST/SAST/Secrets audit as you type (380ms)
+    if (auditTimerRef.current) window.clearTimeout(auditTimerRef.current);
+    setAuditingLive(true);
+    auditTimerRef.current = window.setTimeout(async () => {
+      try {
+        const res = await api.instantAudit(currentPath, nextValue);
+        setLiveFindings(res.findings);
+      } catch {
+        // Keep last valid findings on transient error
+      } finally {
+        setAuditingLive(false);
+      }
+    }, 380);
+  };
+
+  const handleSaveCurrentFile = async () => {
+    if (!scanResult || !selectedFile) return;
+    setSavingFile(true);
+    try {
+      const res = await api.saveWorkspaceFile(scanResult.workspace_path, selectedFile, activeContent);
+      const nextText = res.content ?? activeContent;
+      setSavedByFile((prev) => ({ ...prev, [res.file_path]: nextText }));
+      setDraftsByFile((prev) => ({ ...prev, [res.file_path]: nextText }));
+      setFilePreview(res);
+      setLiveFindings(res.findings);
+      pushToast(
+        lang === 'ru'
+          ? `Сохранено: ${res.file_path} · проблем: ${res.findings.length}`
+          : `Saved ${res.file_path} · ${res.findings.length} issues`,
+        'success',
+      );
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to save file', 'error');
+    } finally {
+      setSavingFile(false);
+    }
+  };
+
+  const handleRevertCurrentFile = () => {
+    if (!selectedFile) return;
+    const original = savedByFile[selectedFile];
+    if (original === undefined) return;
+    setDraftsByFile((prev) => ({ ...prev, [selectedFile]: original }));
+    if (filePreview) setLiveFindings(filePreview.findings);
+    pushToast(
+      lang === 'ru' ? 'Изменения отменены — загружена версия с диска' : 'Reverted to disk version',
+      'info',
+    );
   };
 
   const hydrateScanWorkspace = async (res: LocalScanResult) => {
@@ -102,6 +210,10 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
     setExplorerParent(listing.parent_path);
     setDirEntries(listing.entries);
     setOpenTabs([]);
+    setDraftsByFile({});
+    setSavedByFile({});
+    setSearchResults(null);
+    setSearchMeta(null);
 
     const firstRisky = res.telemetry.file_risk_map[0]?.file_path;
     const firstRegularFile = listing.entries.find((e) => !e.is_dir)?.name;
@@ -110,6 +222,7 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
       await loadFile(res.workspace_path, fileToOpen);
     } else {
       setFilePreview(null);
+      setLiveFindings([]);
     }
   };
 
@@ -132,8 +245,21 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
   }, []);
 
   const closeTab = (relFile: string) => {
+    if (isFileDirty(relFile)) {
+      const okClose = window.confirm(
+        lang === 'ru'
+          ? `В файле ${relFile} есть несохранённые изменения. Закрыть без сохранения?`
+          : `File ${relFile} has unsaved changes. Close without saving?`,
+      );
+      if (!okClose) return;
+    }
     const nextTabs = openTabs.filter((t) => t !== relFile);
     setOpenTabs(nextTabs);
+    setDraftsByFile((prev) => {
+      const copy = { ...prev };
+      delete copy[relFile];
+      return copy;
+    });
     if (selectedFile === relFile) {
       const fallback = nextTabs[nextTabs.length - 1] || null;
       setSelectedFile(fallback);
@@ -141,7 +267,127 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
         loadFile(scanResult.workspace_path, fallback);
       } else {
         setFilePreview(null);
+        setLiveFindings([]);
       }
+    }
+  };
+
+  const getRelativeExplorerDir = (): string => {
+    if (!scanResult || !explorerPath) return '';
+    const rootNorm = scanResult.workspace_path.replace(/\\/g, '/').replace(/\/+$/, '');
+    const curNorm = explorerPath.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (curNorm === rootNorm) return '';
+    if (curNorm.startsWith(`${rootNorm}/`)) return curNorm.slice(rootNorm.length + 1);
+    return '';
+  };
+
+  const handleCreateEntry = async (isDir: boolean) => {
+    if (!scanResult) return;
+    const promptMsg = isDir
+      ? lang === 'ru'
+        ? 'Имя новой папки:'
+        : 'New folder name:'
+      : lang === 'ru'
+        ? 'Имя нового файла (например, app.py):'
+        : 'New file name (e.g. app.py):';
+    const rawName = window.prompt(promptMsg);
+    if (!rawName || !rawName.trim()) return;
+    const prefix = getRelativeExplorerDir();
+    const relPath = prefix ? `${prefix}/${rawName.trim()}` : rawName.trim();
+    try {
+      const created = await api.createWorkspaceEntry(scanResult.workspace_path, relPath, isDir);
+      await browseSubfolder(explorerPath || scanResult.workspace_path);
+      if (!isDir) {
+        await loadFile(scanResult.workspace_path, created.relative_path);
+      }
+      pushToast(
+        lang === 'ru'
+          ? `${isDir ? 'Папка создана' : 'Файл создан'}: ${created.relative_path}`
+          : `${isDir ? 'Folder created' : 'File created'}: ${created.relative_path}`,
+        'success',
+      );
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to create entry', 'error');
+    }
+  };
+
+  const handleRenameEntry = async (entry: WorkspaceEntry, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!scanResult) return;
+    const nextName = window.prompt(
+      lang === 'ru' ? `Новое имя для ${entry.name}:` : `Rename ${entry.name} to:`,
+      entry.name,
+    );
+    if (!nextName || !nextName.trim() || nextName.trim() === entry.name) return;
+    const prefix = getRelativeExplorerDir();
+    const oldRel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const newRel = prefix ? `${prefix}/${nextName.trim()}` : nextName.trim();
+    try {
+      const res = await api.renameWorkspaceEntry(scanResult.workspace_path, oldRel, newRel);
+      await browseSubfolder(explorerPath || scanResult.workspace_path);
+      setOpenTabs((prev) => prev.map((t) => (t === res.old_path ? res.new_path : t)));
+      if (selectedFile === res.old_path) {
+        await loadFile(scanResult.workspace_path, res.new_path);
+      }
+      pushToast(
+        lang === 'ru' ? `Переименовано в ${res.name}` : `Renamed to ${res.name}`,
+        'success',
+      );
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Rename failed', 'error');
+    }
+  };
+
+  const handleDeleteEntry = async (entry: WorkspaceEntry, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!scanResult) return;
+    const confirmed = window.confirm(
+      lang === 'ru'
+        ? `Удалить ${entry.is_dir ? 'папку' : 'файл'} «${entry.name}» с диска?`
+        : `Delete ${entry.is_dir ? 'folder' : 'file'} "${entry.name}" from disk?`,
+    );
+    if (!confirmed) return;
+    const prefix = getRelativeExplorerDir();
+    const relPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+    try {
+      await api.deleteWorkspaceEntry(scanResult.workspace_path, relPath);
+      await browseSubfolder(explorerPath || scanResult.workspace_path);
+      if (openTabs.includes(relPath)) {
+        const nextTabs = openTabs.filter((t) => t !== relPath);
+        setOpenTabs(nextTabs);
+        if (selectedFile === relPath) {
+          const fallback = nextTabs[nextTabs.length - 1] || null;
+          setSelectedFile(fallback);
+          if (fallback) {
+            await loadFile(scanResult.workspace_path, fallback);
+          } else {
+            setFilePreview(null);
+            setLiveFindings([]);
+          }
+        }
+      }
+      pushToast(lang === 'ru' ? `Удалено: ${entry.name}` : `Deleted ${entry.name}`, 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Delete failed', 'error');
+    }
+  };
+
+  const handleSearchProject = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!scanResult || !searchQuery.trim()) return;
+    setSearching(true);
+    try {
+      const res = await api.searchWorkspace(
+        scanResult.workspace_path,
+        searchQuery.trim(),
+        searchCaseSensitive,
+      );
+      setSearchResults(res.matches);
+      setSearchMeta({ files: res.files_searched, truncated: res.truncated });
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Search failed', 'error');
+    } finally {
+      setSearching(false);
     }
   };
 
@@ -204,19 +450,28 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
     if (!scanResult || !filePreview) return;
     setPatchingLine(lineNumber);
     try {
-      const updated = await api.applyWorkspacePatch(
+      await api.applyWorkspacePatch(
         scanResult.workspace_path,
         filePreview.file_path,
         lineNumber,
         replacement,
       );
-      setFilePreview(updated);
+      const reloaded = await api.readWorkspaceFile(
+        scanResult.workspace_path,
+        filePreview.file_path,
+        true,
+      );
+      const nextText = reloaded.content ?? reloaded.lines.join('\n');
+      setSavedByFile((prev) => ({ ...prev, [reloaded.file_path]: nextText }));
+      setDraftsByFile((prev) => ({ ...prev, [reloaded.file_path]: nextText }));
+      setFilePreview(reloaded);
+      setLiveFindings(reloaded.findings);
       const refreshed = await api.scanLocalDirectory(scanResult.workspace_path);
       setScanResult(refreshed);
       pushToast(
         lang === 'ru'
-          ? `Исправление записано в ${updated.file_path}:${lineNumber} — оценка ${refreshed.telemetry.grade}`
-          : `Patched ${updated.file_path}:${lineNumber} — Grade ${refreshed.telemetry.grade}`,
+          ? `Исправление записано в ${reloaded.file_path}:${lineNumber} — оценка ${refreshed.telemetry.grade}`
+          : `Patched ${reloaded.file_path}:${lineNumber} — Grade ${refreshed.telemetry.grade}`,
         'success',
       );
     } catch (err) {
@@ -256,19 +511,6 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
     if (grade === 'C') return 'text-amber-300 border-amber-500/35 bg-amber-500/10';
     return 'text-[#FF7A61] border-[#F05032]/40 bg-[#F05032]/12';
   };
-
-  const findingsByLine = useMemo(() => {
-    const map = new Map<number, WorkspaceFilePreview['findings']>();
-    if (filePreview) {
-      for (const f of filePreview.findings) {
-        const ln = f.line_start || 1;
-        const cur = map.get(ln) || [];
-        cur.push(f);
-        map.set(ln, cur);
-      }
-    }
-    return map;
-  }, [filePreview]);
 
   const workspaceLabel = useMemo(() => {
     if (!scanResult) return '';
@@ -519,9 +761,9 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-          {/* Left VS Code Explorer Pane */}
-          <div className="vg-panel flex max-h-[680px] flex-col overflow-hidden rounded-xl lg:col-span-3">
-            <div className="flex items-center justify-between gap-2 border-b border-[#1D212B] bg-[#0C0E13] px-2.5 py-2">
+          {/* Left VS Code Explorer Pane: Risks | Files (CRUD) | Project Search */}
+          <div className="vg-panel flex h-[700px] flex-col overflow-hidden rounded-xl lg:col-span-3">
+            <div className="flex items-center justify-between gap-1.5 border-b border-[#1D212B] bg-[#0C0E13] px-2 py-2">
               <div className="inline-flex rounded-md border border-[#1E222D] bg-[#08090C] p-0.5 text-[11px]">
                 <button
                   type="button"
@@ -545,22 +787,143 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
                 >
                   {lang === 'ru' ? 'Файлы' : 'Files'}
                 </button>
-              </div>
-
-              {window.vanguardDesktop?.revealInExplorer ? (
                 <button
                   type="button"
-                  onClick={() => window.vanguardDesktop?.revealInExplorer?.(scanResult.workspace_path)}
-                  title={lang === 'ru' ? 'Открыть в Проводнике Windows' : 'Reveal in Explorer'}
-                  className="inline-flex items-center gap-1 rounded border border-[#242936] bg-[#12151D] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300 hover:text-white"
+                  onClick={() => setExplorerMode('search')}
+                  title={lang === 'ru' ? 'Поиск по проекту' : 'Search across project'}
+                  className={`inline-flex items-center rounded px-1.5 py-0.5 font-medium transition ${
+                    explorerMode === 'search'
+                      ? 'bg-[#F05032] text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
                 >
-                  <ExternalLink className="h-3 w-3" />
+                  <Search className="h-3.5 w-3.5" />
                 </button>
-              ) : null}
+              </div>
+
+              <div className="flex items-center gap-1">
+                {explorerMode === 'files' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateEntry(false)}
+                      title={lang === 'ru' ? 'Новый файл' : 'New file'}
+                      className="rounded border border-[#242936] bg-[#12151D] p-1 text-zinc-300 hover:text-white"
+                    >
+                      <FilePlus2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateEntry(true)}
+                      title={lang === 'ru' ? 'Новая папка' : 'New folder'}
+                      className="rounded border border-[#242936] bg-[#12151D] p-1 text-zinc-300 hover:text-white"
+                    >
+                      <FolderPlus className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void browseSubfolder(explorerPath || scanResult.workspace_path)}
+                      title={lang === 'ru' ? 'Обновить список файлов' : 'Refresh files'}
+                      className="rounded border border-[#242936] bg-[#12151D] p-1 text-zinc-300 hover:text-white"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                    </button>
+                  </>
+                ) : null}
+
+                {window.vanguardDesktop?.revealInExplorer ? (
+                  <button
+                    type="button"
+                    onClick={() => window.vanguardDesktop?.revealInExplorer?.(scanResult.workspace_path)}
+                    title={lang === 'ru' ? 'Открыть в Проводнике Windows' : 'Reveal in Explorer'}
+                    className="rounded border border-[#242936] bg-[#12151D] p-1 text-zinc-300 hover:text-white"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                ) : null}
+              </div>
             </div>
 
             <div className="flex-1 divide-y divide-[#151821] overflow-y-auto">
-              {explorerMode === 'files' ? (
+              {explorerMode === 'search' ? (
+                <div className="space-y-2.5 p-2.5">
+                  <form onSubmit={handleSearchProject} className="space-y-2">
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={lang === 'ru' ? 'Найти текст в проекте…' : 'Search in project…'}
+                        className="w-full rounded border border-[#242936] bg-[#090A0E] px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder-zinc-500 focus:border-[#F05032] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setSearchCaseSensitive((v) => !v)}
+                        title={lang === 'ru' ? 'Учитывать регистр' : 'Match case'}
+                        className={`shrink-0 rounded border px-2 py-1.5 font-mono text-[11px] font-semibold transition ${
+                          searchCaseSensitive
+                            ? 'border-[#F05032] bg-[#F05032]/20 text-[#FF8A73]'
+                            : 'border-[#242936] bg-[#12151D] text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        Aa
+                      </button>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={searching || !searchQuery.trim()}
+                      className="w-full rounded bg-[#F05032] py-1.5 text-xs font-semibold text-white transition hover:bg-[#DC4225] disabled:opacity-40"
+                    >
+                      {searching
+                        ? lang === 'ru'
+                          ? 'Поиск…'
+                          : 'Searching…'
+                        : lang === 'ru'
+                          ? 'Найти совпадения'
+                          : 'Find matches'}
+                    </button>
+                  </form>
+
+                  {searchMeta ? (
+                    <p className="font-mono text-[10px] text-zinc-500">
+                      {lang === 'ru'
+                        ? `Найдено: ${searchResults?.length || 0} (проверено файлов: ${searchMeta.files})${searchMeta.truncated ? ' · показаны первые' : ''}`
+                        : `Found ${searchResults?.length || 0} across ${searchMeta.files} files${searchMeta.truncated ? ' (truncated)' : ''}`}
+                    </p>
+                  ) : null}
+
+                  <div className="divide-y divide-[#171A23] overflow-hidden rounded-lg border border-[#1D212B] bg-[#0B0D12]">
+                    {searchResults === null ? (
+                      <p className="p-3 text-center text-[11px] text-zinc-500">
+                        {lang === 'ru'
+                          ? 'Введите строку, имя функции или переменную.'
+                          : 'Type a string, function name, or variable.'}
+                      </p>
+                    ) : searchResults.length === 0 ? (
+                      <p className="p-3 text-center text-[11px] text-zinc-500">
+                        {lang === 'ru' ? 'Совпадений не найдено.' : 'No matches found.'}
+                      </p>
+                    ) : (
+                      searchResults.map((m, idx) => (
+                        <button
+                          key={`${m.file_path}:${m.line}:${idx}`}
+                          type="button"
+                          onClick={() => void loadFile(scanResult.workspace_path, m.file_path, m.line)}
+                          className="w-full px-2.5 py-2 text-left transition hover:bg-[#151925]"
+                        >
+                          <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+                            <span className="truncate text-[#FF8A73]">{m.file_path}</span>
+                            <span className="shrink-0 text-zinc-500">:{m.line}</span>
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-300">
+                            {m.preview}
+                          </p>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              ) : explorerMode === 'files' ? (
                 <>
                   {explorerParent && explorerPath !== scanResult.workspace_path ? (
                     <button
@@ -574,37 +937,79 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
                   ) : null}
                   {dirEntries.map((entry) =>
                     entry.is_dir ? (
-                      <button
+                      <div
                         key={entry.path}
-                        type="button"
-                        onClick={() => browseSubfolder(entry.path)}
-                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-zinc-300 hover:bg-[#13161F]"
+                        className="group flex items-center justify-between gap-1 px-3 py-2 text-zinc-300 hover:bg-[#13161F]"
                       >
-                        <span className="flex min-w-0 items-center gap-2 font-mono text-xs">
+                        <button
+                          type="button"
+                          onClick={() => browseSubfolder(entry.path)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left font-mono text-xs"
+                        >
                           <ChevronRight className="h-3 w-3 shrink-0 text-zinc-500" />
                           <Folder className="h-3.5 w-3.5 shrink-0 text-[#F05032]" />
                           <span className="truncate">{entry.name}</span>
-                        </span>
-                      </button>
+                        </button>
+                        <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+                          <button
+                            type="button"
+                            onClick={(e) => void handleRenameEntry(entry, e)}
+                            title={lang === 'ru' ? 'Переименовать' : 'Rename'}
+                            className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => void handleDeleteEntry(entry, e)}
+                            title={lang === 'ru' ? 'Удалить' : 'Delete'}
+                            className="rounded p-0.5 text-zinc-500 hover:bg-red-500/20 hover:text-red-400"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
                     ) : (
-                      <button
+                      <div
                         key={entry.path}
-                        type="button"
-                        onClick={() => loadFile(scanResult.workspace_path, entry.path)}
-                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition ${
-                          selectedFile === entry.name
+                        className={`group flex items-center justify-between gap-1 px-3 py-2 transition ${
+                          selectedFile === entry.name || selectedFile?.endsWith(`/${entry.name}`)
                             ? 'bg-[#181C26] text-white'
                             : 'text-zinc-400 hover:bg-[#13161F] hover:text-zinc-200'
                         }`}
                       >
-                        <span className="flex min-w-0 items-center gap-2 font-mono text-xs">
+                        <button
+                          type="button"
+                          onClick={() => void loadFile(scanResult.workspace_path, entry.path)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left font-mono text-xs"
+                        >
                           <FileCode2 className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                           <span className="truncate">{entry.name}</span>
-                        </span>
-                        <span className="font-mono text-[10px] text-zinc-600 tabular-nums">
-                          {entry.size > 1024 ? `${(entry.size / 1024).toFixed(1)}K` : `${entry.size}B`}
-                        </span>
-                      </button>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <span className="font-mono text-[10px] text-zinc-600 tabular-nums group-hover:hidden">
+                            {entry.size > 1024 ? `${(entry.size / 1024).toFixed(1)}K` : `${entry.size}B`}
+                          </span>
+                          <div className="hidden items-center gap-0.5 group-hover:flex">
+                            <button
+                              type="button"
+                              onClick={(e) => void handleRenameEntry(entry, e)}
+                              title={lang === 'ru' ? 'Переименовать' : 'Rename'}
+                              className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => void handleDeleteEntry(entry, e)}
+                              title={lang === 'ru' ? 'Удалить' : 'Delete'}
+                              className="rounded p-0.5 text-zinc-500 hover:bg-red-500/20 hover:text-red-400"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     ),
                   )}
                 </>
@@ -616,7 +1021,7 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
                       <button
                         key={risk.file_path}
                         type="button"
-                        onClick={() => loadFile(scanResult.workspace_path, risk.file_path)}
+                        onClick={() => void loadFile(scanResult.workspace_path, risk.file_path)}
                         className={`relative flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition ${
                           active ? 'bg-[#181C26] text-white' : 'text-zinc-300 hover:bg-[#13161F]'
                         }`}
@@ -668,7 +1073,7 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
                       <button
                         key={entry.path}
                         type="button"
-                        onClick={() => loadFile(scanResult.workspace_path, entry.path)}
+                        onClick={() => void loadFile(scanResult.workspace_path, entry.path)}
                         className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition ${
                           selectedFile === entry.name
                             ? 'bg-[#181C26] text-white'
@@ -687,13 +1092,14 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
             </div>
           </div>
 
-          {/* Right VS Code Editor + Bottom Problems Panel */}
-          <div className="vg-panel flex max-h-[680px] flex-col overflow-hidden rounded-xl lg:col-span-9">
-            {/* VS Code Open File Tabs */}
+          {/* Right Full Monaco Code Editor + Live Security Problems Panel */}
+          <div className="vg-panel flex h-[700px] flex-col overflow-hidden rounded-xl lg:col-span-9">
+            {/* VS Code Open File Tabs with Dirty Indicator */}
             {openTabs.length > 0 ? (
               <div className="flex items-center gap-0.5 overflow-x-auto border-b border-[#1D212B] bg-[#090B0F] px-1.5 pt-1">
                 {openTabs.map((tab) => {
                   const isActive = selectedFile === tab;
+                  const dirty = isFileDirty(tab);
                   const tabName = tab.split('/').pop() || tab;
                   return (
                     <div
@@ -706,11 +1112,14 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
                     >
                       <button
                         type="button"
-                        onClick={() => loadFile(scanResult.workspace_path, tab)}
-                        className="max-w-[160px] truncate"
+                        onClick={() => void loadFile(scanResult.workspace_path, tab)}
+                        className="flex max-w-[160px] items-center gap-1.5 truncate"
                         title={tab}
                       >
-                        {tabName}
+                        {dirty ? (
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F05032]" />
+                        ) : null}
+                        <span className="truncate">{tabName}</span>
                       </button>
                       <button
                         type="button"
@@ -726,203 +1135,281 @@ export const WorkspaceStudioPage: React.FC<WorkspaceStudioPageProps> = ({
               </div>
             ) : null}
 
-            {/* VS Code Breadcrumbs Bar */}
+            {/* IDE Breadcrumbs + Save / Live Audit Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D212B] bg-[#0C0E13] px-3.5 py-1.5 text-xs">
-              <div className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-400">
-                <span className="text-zinc-500">{workspaceLabel}</span>
-                {filePreview?.file_path.split('/').map((part, i, arr) => (
+              <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-zinc-400">
+                <span className="truncate text-zinc-500">{workspaceLabel}</span>
+                {selectedFile?.split('/').map((part, i, arr) => (
                   <React.Fragment key={`${part}-${i}`}>
-                    <ChevronRight className="h-3 w-3 text-zinc-600" />
-                    <span className={i === arr.length - 1 ? 'font-medium text-zinc-100' : ''}>
+                    <ChevronRight className="h-3 w-3 shrink-0 text-zinc-600" />
+                    <span className={i === arr.length - 1 ? 'truncate font-medium text-zinc-100' : 'truncate'}>
                       {part}
                     </span>
                   </React.Fragment>
                 ))}
               </div>
-              {filePreview ? (
-                <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                  {filePreview.total_lines} {lang === 'ru' ? 'стр.' : 'lines'} &middot;{' '}
-                  <span className={filePreview.findings.length > 0 ? 'text-[#FF8A73]' : 'text-emerald-400'}>
-                    {filePreview.findings.length}{' '}
-                    {lang === 'ru' ? 'уязвимостей в файле' : 'issues in file'}
+
+              {selectedFile ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                    {lang === 'ru'
+                      ? `Стр ${cursorPos.line}, Кол ${cursorPos.column}`
+                      : `Ln ${cursorPos.line}, Col ${cursorPos.column}`}
                   </span>
-                </span>
+
+                  <span
+                    className={`rounded px-2 py-0.5 font-mono text-[10px] tabular-nums ${
+                      auditingLive
+                        ? 'bg-amber-500/15 text-amber-300'
+                        : liveFindings.length > 0
+                          ? 'bg-[#F05032]/15 text-[#FF8A73]'
+                          : 'bg-emerald-500/15 text-emerald-400'
+                    }`}
+                  >
+                    {auditingLive
+                      ? lang === 'ru'
+                        ? 'Аудит…'
+                        : 'Auditing…'
+                      : liveFindings.length > 0
+                        ? lang === 'ru'
+                          ? `Угроз: ${liveFindings.length}`
+                          : `${liveFindings.length} issues`
+                        : lang === 'ru'
+                          ? 'Чисто ✓'
+                          : 'Clean ✓'}
+                  </span>
+
+                  {isFileDirty(selectedFile) ? (
+                    <button
+                      type="button"
+                      onClick={handleRevertCurrentFile}
+                      title={lang === 'ru' ? 'Откатить к версии на диске' : 'Revert to saved file'}
+                      className="inline-flex items-center gap-1 rounded border border-[#262B38] bg-[#131620] px-2 py-1 text-[11px] text-zinc-300 hover:text-white"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>{lang === 'ru' ? 'Откатить' : 'Revert'}</span>
+                    </button>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    disabled={savingFile || !isFileDirty(selectedFile)}
+                    onClick={() => void handleSaveCurrentFile()}
+                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-40 ${
+                      isFileDirty(selectedFile)
+                        ? 'bg-[#F05032] text-white hover:bg-[#DC4225]'
+                        : 'border border-[#242936] bg-[#12151D] text-zinc-400'
+                    }`}
+                  >
+                    <Save className="h-3 w-3" />
+                    <span>
+                      {savingFile
+                        ? '…'
+                        : lang === 'ru'
+                          ? 'Сохранить (Ctrl+S)'
+                          : 'Save (Ctrl+S)'}
+                    </span>
+                  </button>
+                </div>
               ) : null}
             </div>
 
-            {/* Code Lines Area */}
-            <div className="min-h-0 flex-1 overflow-auto bg-[#090A0E] font-mono text-xs">
+            {/* Real Monaco Code Editor */}
+            <div className="min-h-0 flex-1 overflow-hidden bg-[#090A0E]">
               {loadingFile ? (
-                <div className="p-8 text-center text-zinc-500">
-                  {lang === 'ru' ? 'Чтение файла…' : 'Loading file…'}
+                <div className="flex h-full items-center justify-center font-mono text-xs text-zinc-500">
+                  {lang === 'ru' ? 'Открытие файла в редакторе…' : 'Opening file in editor…'}
                 </div>
-              ) : !filePreview ? (
-                <div className="p-12 text-center font-sans text-xs text-zinc-500">
+              ) : !selectedFile ? (
+                <div className="flex h-full items-center justify-center p-12 text-center text-xs text-zinc-500">
                   {lang === 'ru'
-                    ? 'Выберите файл в проводнике слева, чтобы просмотреть код и рекомендации.'
-                    : 'Select a file in the explorer to inspect source code and security recommendations.'}
+                    ? 'Выберите файл в проводнике слева или создайте новый, чтобы редактировать код с живым аудитом безопасности.'
+                    : 'Select a file in the explorer or create a new one to code with live security auditing.'}
                 </div>
               ) : (
-                <div className="divide-y divide-[#11131A]">
-                  {filePreview.lines.map((lineText, idx) => {
-                    const lineNo = idx + 1;
-                    const lineFindings = findingsByLine.get(lineNo);
-                    const hasIssue = Boolean(lineFindings && lineFindings.length > 0);
-
-                    return (
-                      <React.Fragment key={lineNo}>
-                        <div
-                          className={`flex items-start ${
-                            hasIssue
-                              ? 'border-l-2 border-[#F05032] bg-[#F05032]/10'
-                              : 'hover:bg-[#0D1017]'
-                          }`}
-                        >
-                          <span className="w-12 shrink-0 select-none py-1 pr-3 text-right text-[11px] text-zinc-600 tabular-nums">
-                            {lineNo}
-                          </span>
-                          <pre className="flex-1 overflow-x-auto py-1 pr-4 whitespace-pre text-zinc-200">
-                            {lineText || ' '}
-                          </pre>
-                        </div>
-
-                        {lineFindings?.map((f) => (
-                          <div
-                            key={f.fingerprint}
-                            className="border-y border-[#F05032]/30 bg-[#121016] px-4 py-3 text-xs"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <AlertTriangle className="h-3.5 w-3.5 text-[#F05032]" />
-                                <SeverityBadge severity={f.severity} />
-                                <span className="rounded bg-[#090A0E] px-1.5 py-0.5 font-mono text-[11px] text-[#FF8A73]">
-                                  {f.cwe}
-                                </span>
-                                {f.owasp ? (
-                                  <span className="rounded border border-[#242936] bg-[#0B0D12] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-                                    {f.owasp}
-                                  </span>
-                                ) : null}
-                                <span className="font-sans font-semibold text-zinc-100">
-                                  {f.title}
-                                </span>
-                              </div>
-                              <span className="font-mono text-[11px] text-zinc-500">{f.rule_id}</span>
-                            </div>
-
-                            <p className="mt-1.5 font-sans text-xs leading-relaxed text-zinc-300">
-                              {f.description}
-                            </p>
-
-                            {f.attack_scenario ? (
-                              <div className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-2.5 py-2 font-sans text-[11.5px] leading-relaxed text-amber-200/90">
-                                <strong className="font-semibold text-amber-300">
-                                  {lang === 'ru' ? 'Сценарий атаки: ' : 'Exploit scenario: '}
-                                </strong>
-                                {f.attack_scenario}
-                              </div>
-                            ) : null}
-
-                            <div className="mt-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-2.5">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1 font-sans text-[11px] font-medium text-emerald-400">
-                                  <Sparkles className="h-3 w-3 shrink-0" />
-                                  <span>{f.recommendation}</span>
-                                </span>
-                                {f.suggested_fix ? (
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      disabled={
-                                        patchingLine === lineNo ||
-                                        f.suggested_fix.includes('[REDACTED')
-                                      }
-                                      onClick={() =>
-                                        handleApplyPatchToDisk(lineNo, f.suggested_fix || '')
-                                      }
-                                      className="inline-flex shrink-0 items-center gap-1 rounded bg-[#F05032] px-2.5 py-1 font-sans text-[11px] font-semibold text-white transition hover:bg-[#DC4225] disabled:opacity-50"
-                                    >
-                                      <Wrench className="h-3 w-3" />
-                                      <span>
-                                        {patchingLine === lineNo
-                                          ? '…'
-                                          : lang === 'ru'
-                                            ? 'Применить в файл'
-                                            : 'Apply fix'}
-                                      </span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        navigator.clipboard.writeText(f.suggested_fix || '');
-                                        setCopiedFixLine(lineNo);
-                                        pushToast(
-                                          lang === 'ru' ? 'Патч скопирован' : 'Patch copied',
-                                          'info',
-                                        );
-                                        setTimeout(() => setCopiedFixLine(null), 1500);
-                                      }}
-                                      className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-500/30 bg-[#090A0E] px-2 py-1 font-sans text-[11px] text-emerald-300 hover:bg-emerald-500/15"
-                                    >
-                                      {copiedFixLine === lineNo ? (
-                                        <Check className="h-3 w-3" />
-                                      ) : (
-                                        <Copy className="h-3 w-3" />
-                                      )}
-                                      <span>{lang === 'ru' ? 'Копировать' : 'Copy'}</span>
-                                    </button>
-                                  </div>
-                                ) : null}
-                              </div>
-                              {f.suggested_fix ? (
-                                <pre className="mt-1.5 overflow-x-auto rounded bg-[#090A0E] px-2.5 py-1.5 font-mono text-[11px] text-emerald-300">
-                                  + {f.suggested_fix}
-                                </pre>
-                              ) : null}
-                            </div>
-                          </div>
-                        ))}
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
+                <Suspense
+                  fallback={
+                    <div className="flex h-full items-center justify-center font-mono text-xs text-zinc-500">
+                      {lang === 'ru' ? 'Загрузка редактора кода…' : 'Loading code editor…'}
+                    </div>
+                  }
+                >
+                  <VanguardCodeEditor
+                    filePath={selectedFile}
+                    value={activeContent}
+                    findings={liveFindings}
+                    lang={lang}
+                    focusLine={focusTarget?.line ?? null}
+                    focusToken={focusTarget?.token}
+                    onChange={handleEditorChange}
+                    onSave={() => void handleSaveCurrentFile()}
+                    onCursorChange={(line, column) => setCursorPos({ line, column })}
+                  />
+                </Suspense>
               )}
             </div>
 
-            {/* VS Code Bottom Problems Panel */}
+            {/* Collapsible VS Code Bottom Problems Panel (Live File + Project) */}
             <div className="border-t border-[#1D212B] bg-[#0B0D12]">
-              <button
-                type="button"
-                onClick={() => setProblemsExpanded((v) => !v)}
-                className="flex w-full items-center justify-between px-3.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:bg-[#11141C]"
-              >
-                <span className="flex items-center gap-2">
-                  <span>{lang === 'ru' ? 'Проблемы в проекте' : 'Workspace Problems'}</span>
-                  <span className="rounded-full bg-[#F05032]/20 px-2 py-0.2 font-mono text-[10px] text-[#FF8A73] tabular-nums">
-                    {scanResult.findings_preview.length}
-                  </span>
-                </span>
-                {problemsExpanded ? (
-                  <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
-                ) : (
-                  <ChevronUp className="h-3.5 w-3.5 text-zinc-500" />
-                )}
-              </button>
+              <div className="flex items-center justify-between px-3 py-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProblemsTab('file');
+                      setProblemsExpanded(true);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 transition ${
+                      problemsTab === 'file'
+                        ? 'bg-[#191D28] text-white'
+                        : 'text-zinc-500 hover:text-zinc-200'
+                    }`}
+                  >
+                    <span>{lang === 'ru' ? 'Текущий файл' : 'Active File'}</span>
+                    <span className="rounded-full bg-[#F05032]/20 px-1.5 font-mono text-[10px] text-[#FF8A73] tabular-nums">
+                      {liveFindings.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProblemsTab('project');
+                      setProblemsExpanded(true);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 transition ${
+                      problemsTab === 'project'
+                        ? 'bg-[#191D28] text-white'
+                        : 'text-zinc-500 hover:text-zinc-200'
+                    }`}
+                  >
+                    <span>{lang === 'ru' ? 'Весь проект' : 'Workspace'}</span>
+                    <span className="rounded-full bg-zinc-800 px-1.5 font-mono text-[10px] text-zinc-300 tabular-nums">
+                      {scanResult.findings_preview.length}
+                    </span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setProblemsExpanded((v) => !v)}
+                  className="rounded p-1 text-zinc-500 hover:bg-[#161922] hover:text-zinc-200"
+                >
+                  {problemsExpanded ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
 
               {problemsExpanded ? (
-                <div className="max-h-36 divide-y divide-[#151821] overflow-y-auto border-t border-[#151821]">
-                  {scanResult.findings_preview.length === 0 ? (
+                <div className="max-h-48 divide-y divide-[#151821] overflow-y-auto border-t border-[#151821]">
+                  {problemsTab === 'file' ? (
+                    liveFindings.length === 0 ? (
+                      <p className="px-4 py-3 text-xs text-emerald-400">
+                        {lang === 'ru'
+                          ? 'В текущем файле уязвимостей не обнаружено. Продолжайте писать код — проверка работает в реальном времени.'
+                          : 'No vulnerabilities detected in the active file. Live security auditing stays active as you type.'}
+                      </p>
+                    ) : (
+                      liveFindings.map((f) => {
+                        const lineNo = f.line_start || 1;
+                        return (
+                          <div
+                            key={`${f.fingerprint}-${lineNo}`}
+                            className="space-y-1.5 px-3.5 py-2.5 text-xs hover:bg-[#12151E]"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setFocusTarget({ line: lineNo, token: Date.now() })}
+                                className="flex min-w-0 items-center gap-2 text-left"
+                              >
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#F05032]" />
+                                <SeverityBadge severity={f.severity} />
+                                {f.owasp ? (
+                                  <span className="rounded border border-[#242936] bg-[#090A0E] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                                    {f.owasp}
+                                  </span>
+                                ) : null}
+                                <span className="truncate font-medium text-zinc-100 hover:underline">
+                                  {f.title}
+                                </span>
+                              </button>
+
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                                  {lang === 'ru' ? `стр. ${lineNo}` : `ln ${lineNo}`}
+                                </span>
+                                {f.suggested_fix && !f.suggested_fix.includes('[REDACTED') ? (
+                                  <button
+                                    type="button"
+                                    disabled={patchingLine === lineNo}
+                                    onClick={() =>
+                                      void handleApplyPatchToDisk(lineNo, f.suggested_fix || '')
+                                    }
+                                    className="inline-flex items-center gap-1 rounded bg-[#F05032] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#DC4225] disabled:opacity-50"
+                                  >
+                                    <Wrench className="h-2.5 w-2.5" />
+                                    <span>{lang === 'ru' ? 'Исправить' : 'Quick Fix'}</span>
+                                  </button>
+                                ) : null}
+                                {f.suggested_fix ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(f.suggested_fix || '');
+                                      setCopiedFixLine(lineNo);
+                                      pushToast(
+                                        lang === 'ru' ? 'Патч скопирован' : 'Patch copied',
+                                        'info',
+                                      );
+                                      setTimeout(() => setCopiedFixLine(null), 1500);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-[#090A0E] px-1.5 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/15"
+                                  >
+                                    {copiedFixLine === lineNo ? (
+                                      <Check className="h-2.5 w-2.5" />
+                                    ) : (
+                                      <Copy className="h-2.5 w-2.5" />
+                                    )}
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            {f.attack_scenario ? (
+                              <p className="pl-5 text-[11px] leading-relaxed text-amber-200/85">
+                                <strong className="text-amber-300">
+                                  {lang === 'ru' ? 'Сценарий атаки: ' : 'Attack: '}
+                                </strong>
+                                {f.attack_scenario}
+                              </p>
+                            ) : null}
+                            {f.recommendation ? (
+                              <p className="flex items-start gap-1 pl-5 text-[11px] text-emerald-300/90">
+                                <Sparkles className="mt-0.5 h-3 w-3 shrink-0" />
+                                <span>{f.recommendation}</span>
+                              </p>
+                            ) : null}
+                          </div>
+                        );
+                      })
+                    )
+                  ) : scanResult.findings_preview.length === 0 ? (
                     <p className="px-4 py-3 text-xs text-emerald-400">
                       {lang === 'ru'
                         ? 'Уязвимостей в проверенных файлах не обнаружено.'
                         : 'No vulnerabilities detected across scanned files.'}
                     </p>
                   ) : (
-                    scanResult.findings_preview.slice(0, 40).map((f) => (
+                    scanResult.findings_preview.slice(0, 60).map((f) => (
                       <button
                         key={`${f.fingerprint}-${f.file_path}-${f.line_start}`}
                         type="button"
-                        onClick={() => loadFile(scanResult.workspace_path, f.file_path)}
+                        onClick={() =>
+                          void loadFile(scanResult.workspace_path, f.file_path, f.line_start || 1)
+                        }
                         className="flex w-full items-center justify-between gap-3 px-3.5 py-1.5 text-left text-xs hover:bg-[#131722]"
                       >
                         <div className="flex min-w-0 items-center gap-2">

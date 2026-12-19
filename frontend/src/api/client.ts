@@ -15,6 +15,7 @@ import type {
   WorkspaceEntry,
   WorkspaceFilePreview,
   WorkspacePreset,
+  WorkspaceSearchResult,
 } from '../types';
 
 const TOKEN_STORAGE_KEY = 'vanguard_access_token';
@@ -330,9 +331,95 @@ export const api = {
     return res.data;
   },
 
-  async readWorkspaceFile(rootPath: string, filePath: string): Promise<WorkspaceFilePreview> {
-    const q = new URLSearchParams({ root_path: rootPath, file_path: filePath });
+  async readWorkspaceFile(
+    rootPath: string,
+    filePath: string,
+    raw = false,
+  ): Promise<WorkspaceFilePreview> {
+    const params: Record<string, string> = { root_path: rootPath, file_path: filePath };
+    if (raw) params.raw = 'true';
+    const q = new URLSearchParams(params);
     const res = await request<WorkspaceFilePreview>(`/api/v1/workspace/file?${q}`);
+    return res.data;
+  },
+
+  async saveWorkspaceFile(
+    rootPath: string,
+    filePath: string,
+    content: string,
+  ): Promise<WorkspaceFilePreview> {
+    const res = await request<WorkspaceFilePreview>('/api/v1/workspace/file', {
+      method: 'PUT',
+      body: JSON.stringify({ root_path: rootPath, file_path: filePath, content }),
+    });
+    return res.data;
+  },
+
+  async createWorkspaceEntry(
+    rootPath: string,
+    relativePath: string,
+    isDir = false,
+    content = '',
+  ): Promise<{ name: string; path: string; relative_path: string; is_dir: boolean }> {
+    const res = await request<{ name: string; path: string; relative_path: string; is_dir: boolean }>(
+      '/api/v1/workspace/entry',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          root_path: rootPath,
+          relative_path: relativePath,
+          is_dir: isDir,
+          content,
+        }),
+      },
+    );
+    return res.data;
+  },
+
+  async renameWorkspaceEntry(
+    rootPath: string,
+    oldPath: string,
+    newPath: string,
+  ): Promise<{ old_path: string; new_path: string; name: string }> {
+    const res = await request<{ old_path: string; new_path: string; name: string }>(
+      '/api/v1/workspace/entry/rename',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          root_path: rootPath,
+          old_path: oldPath,
+          new_path: newPath,
+        }),
+      },
+    );
+    return res.data;
+  },
+
+  async deleteWorkspaceEntry(
+    rootPath: string,
+    relativePath: string,
+  ): Promise<{ deleted: boolean; relative_path: string }> {
+    const q = new URLSearchParams({ root_path: rootPath, relative_path: relativePath });
+    const res = await request<{ deleted: boolean; relative_path: string }>(
+      `/api/v1/workspace/entry?${q}`,
+      { method: 'DELETE' },
+    );
+    return res.data;
+  },
+
+  async searchWorkspace(
+    rootPath: string,
+    query: string,
+    caseSensitive = false,
+  ): Promise<WorkspaceSearchResult> {
+    const res = await request<WorkspaceSearchResult>('/api/v1/workspace/search', {
+      method: 'POST',
+      body: JSON.stringify({
+        root_path: rootPath,
+        query,
+        case_sensitive: caseSensitive,
+      }),
+    });
     return res.data;
   },
 
