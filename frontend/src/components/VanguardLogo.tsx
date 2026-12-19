@@ -23,7 +23,7 @@ export const VanguardLogo: React.FC<VanguardLogoProps> = ({
         alt="Vanguard"
         draggable={false}
         className={className}
-        style={{ objectFit: 'contain', display: 'block' }}
+        style={{ objectFit: 'contain', display: 'block', borderRadius: '22%' }}
       />
     );
   }
@@ -35,7 +35,7 @@ export const VanguardLogo: React.FC<VanguardLogoProps> = ({
         alt="Vanguard"
         draggable={false}
         className="h-full w-auto shrink-0"
-        style={{ objectFit: 'contain', display: 'block' }}
+        style={{ objectFit: 'contain', display: 'block', borderRadius: '22%' }}
       />
       <span
         className="font-sans font-bold tracking-[0.14em]"
